@@ -1,0 +1,187 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  APPROX_USD_RATES,
+  parseReward,
+  detectSpamSignals,
+  scoreOpportunity,
+} from '../src/scoring.mjs';
+
+describe('parseReward', () => {
+  it('parses dollar amounts and bracketed bounty tags', () => {
+    const r1 = parseReward('Fix auth bug $200');
+    assert.deepEqual(r1, {
+      amount: 200,
+      currency: 'USD',
+      approximateUsd: 200,
+      raw: '$200',
+    });
+
+    const r2 = parseReward('[BOUNTY $50] Add unit tests');
+    assert.equal(r2.amount, 50);
+    assert.equal(r2.currency, 'USD');
+    assert.equal(r2.approximateUsd, 50);
+  });
+
+  it('parses USDC, SOL, EUR, and ETH rewards with approximate USD conversion', () => {
+    const usdc = parseReward('Bounty P1 (25 USDC): MCP integration');
+    assert.equal(usdc.amount, 25);
+    assert.equal(usdc.currency, 'USDC');
+    assert.equal(usdc.approximateUsd, 25);
+
+    const sol = parseReward('DEFAI-07: evidence assurance (0.25 SOL)');
+    assert.equal(sol.amount, 0.25);
+    assert.equal(sol.currency, 'SOL');
+    assert.equal(sol.approximateUsd, +(0.25 * APPROX_USD_RATES.SOL).toFixed(2));
+
+    const eur = parseReward('Reward: €150 for docs polish');
+    assert.equal(eur.amount, 150);
+    assert.equal(eur.currency, 'EUR');
+    assert.equal(eur.approximateUsd, +(150 * APPROX_USD_RATES.EUR).toFixed(2));
+
+    const eth = parseReward('Fix parser (0.1 ETH)');
+    assert.equal(eth.amount, 0.1);
+    assert.equal(eth.currency, 'ETH');
+    assert.equal(eth.approximateUsd, +(0.1 * APPROX_USD_RATES.ETH).toFixed(2));
+  });
+
+  it('returns null when no reward is present', () => {
+    assert.equal(parseReward('Update README typos'), null);
+    assert.equal(parseReward(''), null);
+    assert.equal(parseReward(null), null);
+  });
+});
+
+describe('detectSpamSignals', () => {
+  const now = new Date('2026-12-27T16:00:00Z');
+
+  it('flags aggregator and repost bots', () => {
+    const flags = detectSpamSignals({
+      repository: 'zhangjiayang6835-cyber/bounty-plaza',
+      title: '[Bounty] [BOUNTY $25] bad-antics/lateralus-lang#2882 — Python port',
+      stars: 10,
+      archived: false,
+      pushedAt: '2026-12-27T12:00:00Z',
+    }, now);
+    assert.ok(flags.some((f) => f.includes('aggregator')));
+    assert.ok(flags.some((f) => f.includes('repost')));
+  });
+
+  it('flags [Intake], radar, monetization-runtime, archived, ghost, and stale repos', () => {
+    const intake = detectSpamSignals({
+      repository: 'Ikalus1988/MisakaNet',
+      title: '[Intake] Random scraped prompt',
+      stars: 5,
+      archived: false,
+      pushedAt: '2026-12-27T12:00:00Z',
+    }, now);
+    assert.ok(intake.some((f) => f.includes('intake')));
+
+    const radar = detectSpamSignals({
+      repository: 'relayhop/sn-monetization-runtime',
+      title: '[radar] SN open bounty',
+      stars: 2,
+      archived: false,
+      pushedAt: '2026-12-27T12:00:00Z',
+    }, now);
+    assert.ok(radar.some((f) => f.includes('aggregator')));
+
+    const ghostArchivedStale = detectSpamSignals({
+      repository: 'nobody/sketchy-cash',
+      title: 'Easy $500 fix',
+      stars: 0,
+      archived: true,
+      pushedAt: '2026-01-01T00:00:00Z',
+      rewardUsd: 500,
+    }, now);
+    assert.ok(ghostArchivedStale.some((f) => f.includes('archived')));
+    assert.ok(ghostArchivedStale.some((f) => f.includes('ghost')));
+    assert.ok(ghostArchivedStale.some((f) => f.includes('stale')));
+  });
+
+  it('returns empty flags for a healthy active repo', () => {
+    const flags = detectSpamSignals({
+      repository: 'acme/cool-cli',
+      title: '[BOUNTY $200] Add test coverage for parser',
+      stars: 120,
+      archived: false,
+      pushedAt: '2026-12-20T00:00:00Z',
+      rewardUsd: 200,
+    }, now);
+    assert.deepEqual(flags, []);
+  });
+});
+
+describe('scoreOpportunity', () => {
+  const now = new Date('2026-12-27T16:00:00Z');
+
+  it('returns GO with positive netEvUsd for a clean active MIT repo with $200 bounty', () => {
+    const result = scoreOpportunity({
+      repository: 'acme/open-devtools',
+      title: '[BOUNTY $200] Add interactive test suite for CLI parser',
+      body: 'Clean well-scoped task with clear acceptance criteria.',
+      url: 'https://github.com/acme/open-devtools/issues/42',
+      stars: 340,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-25T10:00:00Z',
+      updatedAt: '2026-12-26T10:00:00Z',
+      openPrCount: 0,
+      labels: ['bounty', 'good first issue'],
+    }, {
+      maxTokenBudgetUsd: 2,
+      minNetEvUsd: 5,
+      winProbability: 0.4,
+      now,
+    });
+
+    assert.equal(result.verdict, 'GO');
+    assert.equal(result.reward.approximateUsd, 200);
+    assert.equal(result.expectedPayoutUsd, 80);
+    assert.equal(result.netEvUsd, 78);
+    assert.ok(result.pillars.roi >= 70);
+    assert.ok(result.pillars.trust >= 70);
+    assert.ok(result.pillars.doGood >= 70);
+    assert.ok(result.pillars.fun >= 50);
+    assert.ok(result.overall >= 70);
+    assert.deepEqual(result.riskFlags, []);
+  });
+
+  it('returns SKIP for a $1.50 median contest when token cost is $3', () => {
+    const result = scoreOpportunity({
+      repository: 'contest/median-bounty',
+      title: 'Median contest $1.50 payout',
+      stars: 100,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-26T00:00:00Z',
+      labels: ['bounty'],
+    }, {
+      maxTokenBudgetUsd: 3,
+      minNetEvUsd: 5,
+      winProbability: 0.5,
+      now,
+    });
+
+    assert.equal(result.verdict, 'SKIP');
+    assert.ok(result.netEvUsd < 0);
+  });
+
+  it('returns SKIP for spam aggregators even with a cash reward', () => {
+    const result = scoreOpportunity({
+      repository: 'spammer/bounty-plaza',
+      title: '[Bounty] [BOUNTY $25] other/repo#12 — Reposted task',
+      stars: 1,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-27T00:00:00Z',
+    }, {
+      maxTokenBudgetUsd: 1,
+      minNetEvUsd: 5,
+      now,
+    });
+
+    assert.equal(result.verdict, 'SKIP');
+    assert.ok(result.riskFlags.length >= 2);
+  });
+});

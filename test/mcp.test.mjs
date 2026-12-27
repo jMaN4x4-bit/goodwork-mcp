@@ -1,0 +1,249 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { scanGithubBounties, fetchIssuePreflightContext } from '../src/github.mjs';
+import { handleRpcMessage } from '../src/mcp.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BIN_PATH = path.resolve(__dirname, '../bin/goodwork.mjs');
+
+function makeFakeExec() {
+  const goodIssue = {
+    number: 14,
+    title: '[BOUNTY $200] Testing — CLI test suite',
+    body: 'Clear acceptance criteria for unit tests.',
+    url: 'https://github.com/acme/cli-toolkit/issues/14',
+    updatedAt: '2026-12-27T15:43:50Z',
+    repository: { name: 'cli-toolkit', nameWithOwner: 'acme/cli-toolkit' },
+    labels: [{ name: 'bounty' }, { name: 'good first issue' }],
+  };
+  const spamIssue = {
+    number: 4573,
+    title: '[Bounty] [BOUNTY $25] bad-antics/lateralus-lang#2882 — Python port',
+    body: 'Reposted issue',
+    url: 'https://github.com/spammer/bounty-plaza/issues/4573',
+    updatedAt: '2026-12-27T15:45:45Z',
+    repository: { name: 'bounty-plaza', nameWithOwner: 'spammer/bounty-plaza' },
+    labels: [{ name: 'bounty' }],
+  };
+
+  return (args) => {
+    if (args[0] === 'search' && args[1] === 'issues') {
+      const joined = args.join(' ');
+      if (joined.includes('opire')) {
+        // Return duplicate of goodIssue to test deduplication
+        return JSON.stringify([goodIssue]);
+      }
+      return JSON.stringify([goodIssue, spamIssue]);
+    }
+    if (args[0] === 'api' && args[1] === 'repos/acme/cli-toolkit') {
+      return JSON.stringify({
+        stargazers_count: 145,
+        archived: false,
+        pushed_at: '2026-12-26T12:00:00Z',
+        license: { spdx_id: 'MIT' },
+      });
+    }
+    if (args[0] === 'api' && args[1] === 'repos/spammer/bounty-plaza') {
+      return JSON.stringify({
+        stargazers_count: 12,
+        archived: false,
+        pushed_at: '2026-12-27T10:00:00Z',
+        license: { spdx_id: 'MIT' },
+      });
+    }
+    if (args[0] === 'api' && args[1] === 'repos/acme/cli-toolkit/issues/14') {
+      return JSON.stringify({
+        number: 14,
+        title: goodIssue.title,
+        state: 'open',
+      });
+    }
+    if (args[0] === 'api' && args[1].startsWith('search/issues?q=')) {
+      return JSON.stringify({ total_count: 0, items: [] });
+    }
+    throw new Error(`Unexpected gh args: ${args.join(' ')}`);
+  };
+}
+
+describe('scanGithubBounties', () => {
+  it('deduplicates, enriches repos, separates vetted from blocked, and sorts descending', () => {
+    const result = scanGithubBounties({
+      limit: 10,
+      maxTokenBudgetUsd: 2,
+      minNetEvUsd: 5,
+      execFn: makeFakeExec(),
+      now: new Date('2026-12-27T16:00:00Z'),
+    });
+
+    assert.equal(result.summary.totalUnique, 2);
+    assert.equal(result.summary.vettedCount, 1);
+    assert.equal(result.summary.blockedCount, 1);
+    assert.equal(result.vetted[0].repository, 'acme/cli-toolkit');
+    assert.equal(result.vetted[0].verdict, 'GO');
+    assert.equal(result.blocked[0].repository, 'spammer/bounty-plaza');
+    assert.equal(result.blocked[0].verdict, 'SKIP');
+  });
+
+  it('fetches preflight context for a live GitHub issue', () => {
+    const ctx = fetchIssuePreflightContext('acme/cli-toolkit', 14, makeFakeExec());
+    assert.equal(ctx.repo, 'acme/cli-toolkit');
+    assert.equal(ctx.issueNumber, 14);
+    assert.equal(ctx.archived, false);
+    assert.equal(ctx.license, 'MIT');
+    assert.equal(ctx.competingOpenPrs, 0);
+  });
+});
+
+describe('handleRpcMessage', () => {
+  it('handles initialize, notifications/initialized, ping, tools/list, prompts/list, and unknown method', () => {
+    const init = handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } },
+    });
+    assert.equal(init.result.protocolVersion, '2024-11-05');
+    assert.equal(init.result.serverInfo.name, 'goodwork-mcp');
+
+    const notif = handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    assert.equal(notif, null);
+
+    const ping = handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'ping' });
+    assert.deepEqual(ping.result, {});
+
+    const tools = handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+    const names = tools.result.tools.map((t) => t.name).sort();
+    assert.deepEqual(names, [
+      'generate_mission_prompt',
+      'preflight_ethics_check',
+      'scan_github_bounties',
+      'score_opportunity',
+    ]);
+
+    const prompts = handleRpcMessage({ jsonrpc: '2.0', id: 4, method: 'prompts/list' });
+    const promptNames = prompts.result.prompts.map((p) => p.name).sort();
+    assert.deepEqual(promptNames, [
+      'goodwork-makefun',
+      'goodwork-oss-bounty',
+      'goodwork-universal',
+    ]);
+
+    const err = handleRpcMessage({ jsonrpc: '2.0', id: 5, method: 'does/notExist' });
+    assert.equal(err.error.code, -32601);
+  });
+
+  it('executes score_opportunity, preflight_ethics_check, generate_mission_prompt, and prompts/get', () => {
+    const scored = handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'score_opportunity',
+        arguments: {
+          repository: 'acme/cool-tool',
+          title: '[BOUNTY $150] CLI plugin tests',
+          stars: 200,
+          license: 'MIT',
+          maxTokenBudgetUsd: 2,
+          minNetEvUsd: 5,
+        },
+      },
+    });
+    const parsedScore = JSON.parse(scored.result.content[0].text);
+    assert.equal(parsedScore.verdict, 'GO');
+
+    const ethics = handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: {
+        name: 'preflight_ethics_check',
+        arguments: {
+          repo: 'acme/cool-tool',
+          archived: false,
+          license: 'MIT',
+          competingOpenPrs: 0,
+          testsPassing: true,
+          aiDisclosure: true,
+          entryFeeUsd: 0,
+          maxSpendUsd: 0,
+          humanApprovedWrite: false,
+        },
+      },
+    });
+    const parsedEthics = JSON.parse(ethics.result.content[0].text);
+    assert.equal(parsedEthics.status, 'HOLD_FOR_HUMAN');
+
+    const promptTool = handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: {
+        name: 'generate_mission_prompt',
+        arguments: { mode: 'makefun', maxTokenBudgetUsd: 1.5, minNetEvUsd: 5, maxMinutes: 30 },
+      },
+    });
+    assert.ok(promptTool.result.content[0].text.includes('$1.50'));
+
+    const promptGet = handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'prompts/get',
+      params: { name: 'goodwork-oss-bounty', arguments: { maxTokenBudgetUsd: '2' } },
+    });
+    assert.ok(promptGet.result.messages[0].content.text.includes('GitHub Open-Source'));
+  });
+});
+
+describe('MCP stdio end-to-end', () => {
+  it('speaks valid newline-delimited JSON-RPC over stdio', async () => {
+    const messages = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'score_opportunity',
+          arguments: { repository: 'acme/demo', title: '$100 tool', stars: 80, license: 'MIT' },
+        },
+      },
+      { jsonrpc: '2.0', id: 4, method: 'prompts/get', params: { name: 'goodwork-universal' } },
+    ];
+
+    const stdout = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [BIN_PATH, 'mcp'], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => { out += d.toString(); });
+      child.stderr.on('data', (d) => { err += d.toString(); });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code !== 0) reject(new Error(`Exited ${code}: ${err}`));
+        else resolve(out);
+      });
+      for (const m of messages) {
+        child.stdin.write(`${JSON.stringify(m)}\n`);
+      }
+      child.stdin.end();
+    });
+
+    const lines = stdout.trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(lines.length, 4);
+    assert.equal(lines[0].id, 1);
+    assert.equal(lines[0].result.serverInfo.name, 'goodwork-mcp');
+    assert.equal(lines[1].id, 2);
+    assert.equal(lines[1].result.tools.length, 4);
+    assert.equal(lines[2].id, 3);
+    assert.equal(JSON.parse(lines[2].result.content[0].text).verdict, 'GO');
+    assert.equal(lines[3].id, 4);
+    assert.ok(lines[3].result.messages[0].content.text.includes('Make Profits'));
+  });
+});

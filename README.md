@@ -1,0 +1,75 @@
+# goodwork-mcp
+
+**Make Profits. Have Fun. Do Good. Be Good.** — *Max ROI with Min Risk.*
+
+`goodwork-mcp` is a **zero-dependency, MIT-licensed** Node.js 22 **MCP server, CLI, portable master prompt, and reusable agent skill** that stops AI agents from burning tokens on spam aggregators, stale repos, and negative-EV bounties.
+
+## Why This Exists (Dec 2026 Reality Check)
+
+| Path | Honest Economics | Risk Profile | GoodWork Verdict |
+| --- | --- | --- | --- |
+| **`make.fun` coding bounties** | ~$49.6k USDC paid across 4,134 accounts, **$1,000 max, $1.50 median** | Low principal risk; high compute-burn risk if unfiltered | Filter strictly for escrowed, clear-metric contests |
+| **GitHub OSS bounties** | $25–$200+ & crypto-funded issues buried under repost/radar bots | Low risk if active human maintainer; wasted effort on stale/bot repos | Use `goodwork scan` + `goodwork check` before touching code |
+| **Paid MCP servers / tools** | Apify & MCPize pass on **~80%** of revenue; x402 enables 0%-fee HTTP 402 micropayments | Slower initial payoff, compounds across callers | Best long-term ROI + "Do Good" leverage |
+
+## Zero Dependencies, Instant Startup
+
+Built exclusively on Node.js >=20 built-ins (`node:child_process`, `node:readline`, `node:test`, `node:assert/strict`). No `node_modules`. No supply-chain risk.
+
+## Quickstart
+
+```bash
+# Run offline unit + stdio integration tests
+npm test
+
+# Scan live open GitHub bounty issues (requires signed-in `gh` CLI)
+node bin/goodwork.mjs scan --limit 15 --budget 2
+
+# Generate a portable mission prompt (universal | makefun | github_oss | paid_mcp)
+node bin/goodwork.mjs prompt --mode universal --budget 2 --min-ev 5 --minutes 45
+
+# Run the Be Good preflight ethics check on a live GitHub issue
+node bin/goodwork.mjs check --repo siccfo/sic-escrow --issue 111
+```
+
+## MCP Client Configuration
+
+Add `goodwork-mcp` to any stdio MCP client (Claude Code, Cursor, Antigravity, Codex, etc.):
+
+```json
+{
+  "mcpServers": {
+    "goodwork": {
+      "command": "node",
+      "args": ["/path/to/goodwork-mcp/bin/goodwork.mjs", "mcp"]
+    }
+  }
+}
+```
+
+### Exposed MCP Tools
+- `scan_github_bounties` — Live GitHub bounty search via `gh`, spam filtering, repo enrichment, and 4-pillar scoring.
+- `score_opportunity` — Deterministic 0–100 scoring across ROI, Trust, Do Good, and Fun + Net EV math.
+- `preflight_ethics_check` — Hard safety gate returning `APPROVE`, `HOLD_FOR_HUMAN`, or `BLOCK`.
+- `generate_mission_prompt` — Renders the customized GoodWork prompt for `universal`, `makefun`, `github_oss`, or `paid_mcp`.
+
+### Exposed MCP Prompts
+- `goodwork-universal`
+- `goodwork-makefun`
+- `goodwork-oss-bounty`
+
+## The 4-Pillar Scoring Formula
+
+`overall = 0.35 * ROI + 0.35 * Trust + 0.20 * DoGood + 0.10 * Fun`
+
+- **Net EV:** `rewardUsd * winProbability - maxTokenBudgetUsd`
+- **Hard Spam Blocks:** `aggregator-bot-repo`, `intake-queue-noise`, `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
+- **Stale Penalty:** Repos with no push in >180 days are flagged `stale-repo-over-180d` and blocked from `GO`
+
+## Portable Assets
+- [`PROMPT.md`](./PROMPT.md) — Copy-paste master prompt + all 4 mode variants.
+- [`SKILL.md`](./SKILL.md) — Drop-in Agent Skill definition.
+
+## License
+
+MIT © 2026 jMaN4x4-bit

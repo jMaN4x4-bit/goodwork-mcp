@@ -1,0 +1,27 @@
+{
+  "name": "goodwork-mcp",
+  "version": "1.0.0",
+  "description": "Zero-dependency MCP server, CLI, master prompt, and ethics gate for ethical AI bounty hunting and value creation (Make Profits, Have Fun, Do Good, Be Good).",
+  "type": "module",
+  "license": "MIT",
+  "author": "jMaN4x4-bit",
+  "bin": {
+    "goodwork": "./bin/goodwork.mjs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "scan": "node bin/goodwork.mjs scan",
+    "mcp": "node bin/goodwork.mjs mcp"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "bounties",
+    "open-source",
+    "ethics",
+    "roi"
+  ]
+}
