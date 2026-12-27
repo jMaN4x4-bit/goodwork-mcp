@@ -17,6 +17,18 @@ function safeJsonParse(raw, fallback) {
   }
 }
 
+function countCompetingOpenPrs(repo, issueNumber, execFn = defaultExec) {
+  const num = Number(issueNumber);
+  if (!repo || !Number.isInteger(num) || num <= 0) return 0;
+  try {
+    const query = encodeURIComponent(`repo:${repo} type:pr state:open "#${num}"`);
+    const prSearch = safeJsonParse(execFn(['api', `search/issues?q=${query}`]), { total_count: 0 });
+    return Number(prSearch.total_count ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
 export function scanGithubBounties({
   limit = 15,
   maxTokenBudgetUsd = 2,
@@ -93,36 +105,53 @@ export function scanGithubBounties({
     }
   }
 
-  const scored = uniqueIssues.map((issue) => {
+  const candidates = uniqueIssues.map((issue) => {
     const repoName = issue.repository?.nameWithOwner || 'unknown/repo';
     const meta = repoCache.get(repoName) || {};
     const labels = Array.isArray(issue.labels)
       ? issue.labels.map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean)
       : [];
 
-    const entry = scoreOpportunity(
-      {
-        repository: repoName,
-        title: issue.title || '',
-        body: issue.body || '',
-        url: issue.url || '',
-        updatedAt: issue.updatedAt || null,
-        labels,
-        stars: meta.stars ?? 0,
-        archived: meta.archived ?? false,
-        pushedAt: meta.pushedAt ?? issue.updatedAt ?? null,
-        license: meta.license ?? null,
-        openPrCount: 0,
-      },
-      { maxTokenBudgetUsd, minNetEvUsd, now },
-    );
+    const rawInput = {
+      repository: repoName,
+      title: issue.title || '',
+      body: issue.body || '',
+      url: issue.url || '',
+      updatedAt: issue.updatedAt || null,
+      labels,
+      stars: meta.stars ?? 0,
+      archived: meta.archived ?? false,
+      pushedAt: meta.pushedAt ?? issue.updatedAt ?? null,
+      license: meta.license ?? null,
+      openPrCount: 0,
+    };
 
+    const entry = scoreOpportunity(rawInput, { maxTokenBudgetUsd, minNetEvUsd, now });
     return {
       number: issue.number ?? null,
       enriched: repoCache.has(repoName),
-      ...entry,
+      rawInput,
+      entry,
     };
   });
+
+  // Check real competing open PR counts for up to 8 shortlisted non-blocked candidates with a reward.
+  const shortlist = candidates
+    .filter((c) => c.entry.verdict !== 'SKIP' && (c.entry.reward?.approximateUsd ?? 0) > 0 && c.number)
+    .sort((a, b) => b.entry.overall - a.entry.overall)
+    .slice(0, 8);
+
+  for (const item of shortlist) {
+    const openPrCount = countCompetingOpenPrs(item.rawInput.repository, item.number, execFn);
+    item.rawInput.openPrCount = openPrCount;
+    item.entry = scoreOpportunity(item.rawInput, { maxTokenBudgetUsd, minNetEvUsd, now });
+  }
+
+  const scored = candidates.map(({ number, enriched, entry }) => ({
+    number,
+    enriched,
+    ...entry,
+  }));
 
   const vetted = scored
     .filter((item) => item.verdict !== 'SKIP')
@@ -137,6 +166,7 @@ export function scanGithubBounties({
     summary: {
       totalUnique: scored.length,
       reposEnriched: repoCache.size,
+      prChecksRun: shortlist.length,
       vettedCount: vetted.length,
       goCount: vetted.filter((i) => i.verdict === 'GO').length,
       cautionCount: vetted.filter((i) => i.verdict === 'CAUTION').length,
@@ -159,15 +189,7 @@ export function fetchIssuePreflightContext(repo, issueNumber, execFn = defaultEx
 
   const repoData = safeJsonParse(execFn(['api', `repos/${repo}`]), {});
   const issueData = safeJsonParse(execFn(['api', `repos/${repo}/issues/${num}`]), {});
-  let competingOpenPrs = 0;
-
-  try {
-    const query = encodeURIComponent(`repo:${repo} type:pr state:open ${num}`);
-    const prSearch = safeJsonParse(execFn(['api', `search/issues?q=${query}`]), { total_count: 0 });
-    competingOpenPrs = Number(prSearch.total_count ?? 0);
-  } catch {
-    competingOpenPrs = 0;
-  }
+  const competingOpenPrs = countCompetingOpenPrs(repo, num, execFn);
 
   return {
     repo,

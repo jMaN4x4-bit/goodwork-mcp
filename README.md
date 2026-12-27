@@ -48,7 +48,7 @@ Add `goodwork-mcp` to any stdio MCP client (Claude Code, Cursor, Antigravity, Co
 ```
 
 ### Exposed MCP Tools
-- `scan_github_bounties` — Live GitHub bounty search via `gh`, spam filtering, repo enrichment, and 4-pillar scoring.
+- `scan_github_bounties` — Live GitHub bounty search via `gh`, spam filtering, repo enrichment, automatic competing-PR checks on up to 8 shortlisted candidates, and 4-pillar scoring.
 - `score_opportunity` — Deterministic 0–100 scoring across ROI, Trust, Do Good, and Fun + Net EV math.
 - `preflight_ethics_check` — Hard safety gate returning `APPROVE`, `HOLD_FOR_HUMAN`, or `BLOCK`.
 - `generate_mission_prompt` — Renders the customized GoodWork prompt for `universal`, `makefun`, `github_oss`, or `paid_mcp`.
@@ -63,7 +63,10 @@ Add `goodwork-mcp` to any stdio MCP client (Claude Code, Cursor, Antigravity, Co
 `overall = 0.35 * ROI + 0.35 * Trust + 0.20 * DoGood + 0.10 * Fun`
 
 - **Net EV:** `rewardUsd * winProbability - maxTokenBudgetUsd`
-- **Hard Spam Blocks:** `aggregator-bot-repo`, `intake-queue-noise`, `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
+- **Hard Spam Blocks:** `aggregator-bot-repo` (`bounty-plaza`, `bounty-radar`, `bounty-board`, `monetization-runtime`), `intake-queue-noise`, `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
+- **Crowding & Risk Signals:**
+  - `crowded-competing-prs` — Issues with `>= 3` competing open PRs (matched via quoted `"#N"`) are downgraded out of `GO`; `>= 10` cap `winProbability` at `0.05` so flooded issues drop to `SKIP`.
+  - `unescrowed-commitment` — Non-blocking caution (`-10` Trust) when an issue mentions `"not escrowed"`, `"no escrow"`, or `"unfunded"`.
 - **Stale Penalty:** Repos with no push in >180 days are flagged `stale-repo-over-180d` and blocked from `GO`
 
 ## Portable Assets

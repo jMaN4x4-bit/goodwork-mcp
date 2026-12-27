@@ -99,6 +99,17 @@ describe('detectSpamSignals', () => {
     assert.ok(ghostArchivedStale.some((f) => f.includes('stale')));
   });
 
+  it('flags bounty-board aggregator repos as spam', () => {
+    const flags = detectSpamSignals({
+      repository: 'Bx1-dev/bounty-board',
+      title: '[BOUNTY $25] Python port',
+      stars: 4,
+      archived: false,
+      pushedAt: '2026-12-27T12:00:00Z',
+    }, now);
+    assert.ok(flags.some((f) => f.includes('aggregator')));
+  });
+
   it('returns empty flags for a healthy active repo', () => {
     const flags = detectSpamSignals({
       repository: 'acme/cool-cli',
@@ -145,6 +156,56 @@ describe('scoreOpportunity', () => {
     assert.ok(result.pillars.fun >= 50);
     assert.ok(result.overall >= 70);
     assert.deepEqual(result.riskFlags, []);
+  });
+
+  it('flags unescrowed-commitment as a caution without hard-blocking healthy repos', () => {
+    const base = {
+      repository: 'Solizardking/Crust',
+      title: '[Crust DeFAI bounty] DEFAI-05: Devnet Studio (0.25 SOL)',
+      stars: 120,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-27T15:00:00Z',
+      openPrCount: 0,
+    };
+    const escrowed = scoreOpportunity({ ...base, body: 'Escrowed on-chain.' }, { maxTokenBudgetUsd: 2, minNetEvUsd: 5, now });
+    const unescrowed = scoreOpportunity({ ...base, body: 'Owner-approved commitment, not escrowed or paid.' }, { maxTokenBudgetUsd: 2, minNetEvUsd: 5, now });
+
+    assert.ok(unescrowed.riskFlags.includes('unescrowed-commitment'));
+    assert.ok(unescrowed.pillars.trust < escrowed.pillars.trust);
+    assert.ok(escrowed.pillars.trust - unescrowed.pillars.trust <= 15);
+    assert.equal(unescrowed.verdict, 'GO');
+  });
+
+  it('flags crowded-competing-prs and downgrades verdict away from GO when openPrCount >= 3', () => {
+    const crowded = scoreOpportunity({
+      repository: 'siccfo/sic-escrow',
+      title: 'Bounty P1 (25 USDC): Public integration of sic-escrow-mcp',
+      body: 'Clean MIT MCP bounty.',
+      stars: 10,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-20T00:00:00Z',
+      openPrCount: 41,
+    }, { maxTokenBudgetUsd: 2, minNetEvUsd: 5, now });
+
+    assert.ok(crowded.riskFlags.includes('crowded-competing-prs'));
+    assert.ok(crowded.winProbability <= 0.05);
+    assert.equal(crowded.verdict, 'SKIP');
+
+    const moderate = scoreOpportunity({
+      repository: 'acme/active-lib',
+      title: '[BOUNTY $100] Add CLI test helper',
+      body: 'Clean task.',
+      stars: 150,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-25T00:00:00Z',
+      openPrCount: 3,
+    }, { maxTokenBudgetUsd: 2, minNetEvUsd: 5, now });
+
+    assert.ok(moderate.riskFlags.includes('crowded-competing-prs'));
+    assert.notEqual(moderate.verdict, 'GO');
   });
 
   it('returns SKIP for a $1.50 median contest when token cost is $3', () => {

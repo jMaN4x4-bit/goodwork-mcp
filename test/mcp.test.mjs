@@ -29,6 +29,16 @@ function makeFakeExec() {
     labels: [{ name: 'bounty' }],
   };
 
+  const crowdedIssue = {
+    number: 111,
+    title: 'Bounty P1 (25 USDC): MCP integration',
+    body: 'Well-scoped integration.',
+    url: 'https://github.com/crowded/mcp-escrow/issues/111',
+    updatedAt: '2026-12-27T15:43:02Z',
+    repository: { name: 'mcp-escrow', nameWithOwner: 'crowded/mcp-escrow' },
+    labels: [{ name: 'bounty' }],
+  };
+
   return (args) => {
     if (args[0] === 'search' && args[1] === 'issues') {
       const joined = args.join(' ');
@@ -36,13 +46,21 @@ function makeFakeExec() {
         // Return duplicate of goodIssue to test deduplication
         return JSON.stringify([goodIssue]);
       }
-      return JSON.stringify([goodIssue, spamIssue]);
+      return JSON.stringify([goodIssue, crowdedIssue, spamIssue]);
     }
     if (args[0] === 'api' && args[1] === 'repos/acme/cli-toolkit') {
       return JSON.stringify({
         stargazers_count: 145,
         archived: false,
         pushed_at: '2026-12-26T12:00:00Z',
+        license: { spdx_id: 'MIT' },
+      });
+    }
+    if (args[0] === 'api' && args[1] === 'repos/crowded/mcp-escrow') {
+      return JSON.stringify({
+        stargazers_count: 15,
+        archived: false,
+        pushed_at: '2026-12-26T10:00:00Z',
         license: { spdx_id: 'MIT' },
       });
     }
@@ -62,6 +80,9 @@ function makeFakeExec() {
       });
     }
     if (args[0] === 'api' && args[1].startsWith('search/issues?q=')) {
+      if (args[1].includes('crowded%2Fmcp-escrow') && args[1].includes('%22%23111%22')) {
+        return JSON.stringify({ total_count: 41, items: [] });
+      }
       return JSON.stringify({ total_count: 0, items: [] });
     }
     throw new Error(`Unexpected gh args: ${args.join(' ')}`);
@@ -69,7 +90,7 @@ function makeFakeExec() {
 }
 
 describe('scanGithubBounties', () => {
-  it('deduplicates, enriches repos, separates vetted from blocked, and sorts descending', () => {
+  it('deduplicates, enriches repos, checks competing PRs, separates vetted from blocked, and sorts descending', () => {
     const result = scanGithubBounties({
       limit: 10,
       maxTokenBudgetUsd: 2,
@@ -78,22 +99,41 @@ describe('scanGithubBounties', () => {
       now: new Date('2026-12-27T16:00:00Z'),
     });
 
-    assert.equal(result.summary.totalUnique, 2);
+    assert.equal(result.summary.totalUnique, 3);
     assert.equal(result.summary.vettedCount, 1);
-    assert.equal(result.summary.blockedCount, 1);
+    assert.equal(result.summary.blockedCount, 2);
     assert.equal(result.vetted[0].repository, 'acme/cli-toolkit');
     assert.equal(result.vetted[0].verdict, 'GO');
-    assert.equal(result.blocked[0].repository, 'spammer/bounty-plaza');
-    assert.equal(result.blocked[0].verdict, 'SKIP');
+    assert.equal(result.vetted[0].openPrCount, 0);
+
+    const crowded = result.blocked.find((i) => i.repository === 'crowded/mcp-escrow');
+    assert.ok(crowded, 'crowded repo should be downgraded into blocked');
+    assert.equal(crowded.openPrCount, 41);
+    assert.ok(crowded.riskFlags.includes('crowded-competing-prs'));
+    assert.equal(crowded.verdict, 'SKIP');
+
+    const spam = result.blocked.find((i) => i.repository === 'spammer/bounty-plaza');
+    assert.ok(spam);
+    assert.equal(spam.verdict, 'SKIP');
   });
 
-  it('fetches preflight context for a live GitHub issue', () => {
-    const ctx = fetchIssuePreflightContext('acme/cli-toolkit', 14, makeFakeExec());
+  it('fetches preflight context using quoted exact #N issue reference', () => {
+    const seenUrls = [];
+    const baseExec = makeFakeExec();
+    const spyExec = (args) => {
+      if (args[0] === 'api' && args[1].startsWith('search/issues?q=')) {
+        seenUrls.push(args[1]);
+      }
+      return baseExec(args);
+    };
+    const ctx = fetchIssuePreflightContext('acme/cli-toolkit', 14, spyExec);
     assert.equal(ctx.repo, 'acme/cli-toolkit');
     assert.equal(ctx.issueNumber, 14);
     assert.equal(ctx.archived, false);
     assert.equal(ctx.license, 'MIT');
     assert.equal(ctx.competingOpenPrs, 0);
+    assert.equal(seenUrls.length, 1);
+    assert.ok(seenUrls[0].includes('%22%2314%22'), `Expected quoted #14 in ${seenUrls[0]}`);
   });
 });
 

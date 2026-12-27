@@ -11,6 +11,7 @@ export const APPROX_USD_RATES = Object.freeze({
 const AGGREGATOR_REPO_PATTERNS = [
   /bounty[-_]?plaza/i,
   /bounty[-_]?radar/i,
+  /bounty[-_]?board/i,
   /monetization[-_]?runtime/i,
   /bounty[-_]?aggregator/i,
   /bounty[-_]?scraper/i,
@@ -18,6 +19,7 @@ const AGGREGATOR_REPO_PATTERNS = [
 
 const FUN_KEYWORDS = /\b(game|cli|tui|mcp|agent|interactive|visual|ui|canvas|simulator|sdk|tool|plugin|bot|playground|parser|compiler|synth)\b/i;
 const GOOD_KEYWORDS = /\b(test|tests|testing|docs|documentation|accessibility|a11y|security|bug|fix|open[- ]source|education|climate|health|privacy|audit|coverage)\b/i;
+const UNESCROWED_PATTERN = /\b(not escrowed|no escrow|unfunded)\b/i;
 
 const REWARD_PATTERNS = [
   { regex: /\b(\d+(?:[.,]\d{1,4})?)\s*(USDC|USDT|SOL|ETH|EUR|GBP|USD)\b/i, groupAmount: 1, groupCurrency: 2 },
@@ -113,12 +115,23 @@ export function scoreOpportunity(item = {}, prefs = {}) {
   const text = `${item.title || ''} ${item.body || ''}`;
   const reward = parseReward(text);
   const rewardUsd = reward?.approximateUsd ?? 0;
-  const riskFlags = detectSpamSignals({ ...item, rewardUsd }, now);
-  const hardBlocked = riskFlags.some((f) => HARD_BLOCK_FLAGS.has(f));
+  const spamFlags = detectSpamSignals({ ...item, rewardUsd }, now);
+  const riskFlags = [...spamFlags];
+  const hardBlocked = spamFlags.some((f) => HARD_BLOCK_FLAGS.has(f));
 
   const stars = Number.isFinite(item.stars) ? item.stars : 0;
   const openPrCount = Number.isFinite(item.openPrCount) ? item.openPrCount : 0;
   const labels = Array.isArray(item.labels) ? item.labels.map((l) => String(l).toLowerCase()) : [];
+
+  const isUnescrowed = UNESCROWED_PATTERN.test(text);
+  if (isUnescrowed && !hardBlocked) {
+    riskFlags.push('unescrowed-commitment');
+  }
+
+  const isCrowded = openPrCount >= 3;
+  if (isCrowded) {
+    riskFlags.push('crowded-competing-prs');
+  }
 
   // Estimate win probability conservatively when caller does not specify one.
   let winProbability = prefs.winProbability;
@@ -128,6 +141,7 @@ export function scoreOpportunity(item = {}, prefs = {}) {
     if (item.license && item.license !== 'NOASSERTION') winProbability += 0.05;
     if (openPrCount === 0) winProbability += 0.05;
     if (openPrCount > 0) winProbability -= Math.min(0.3, openPrCount * 0.12);
+    if (openPrCount >= 10) winProbability = Math.min(winProbability, 0.05);
     if (hardBlocked) winProbability = 0;
     winProbability = Math.max(0, Math.min(0.85, winProbability));
   }
@@ -163,7 +177,8 @@ export function scoreOpportunity(item = {}, prefs = {}) {
   }
   if (openPrCount === 0) trust += 5;
   else trust -= Math.min(20, openPrCount * 8);
-  trust -= riskFlags.length * 30;
+  trust -= spamFlags.length * 30;
+  if (isUnescrowed && !hardBlocked) trust -= 10;
   trust = clamp(trust);
 
   // Pillar 3: Do Good (0-100)
@@ -186,7 +201,7 @@ export function scoreOpportunity(item = {}, prefs = {}) {
   const overall = clamp(roi * 0.35 + trust * 0.35 + doGood * 0.2 + fun * 0.1);
 
   let verdict = 'SKIP';
-  if (!hardBlocked && rewardUsd > 0 && netEvUsd >= minNetEvUsd && trust >= 50 && overall >= 65) {
+  if (!hardBlocked && !isCrowded && rewardUsd > 0 && netEvUsd >= minNetEvUsd && trust >= 50 && overall >= 65) {
     verdict = 'GO';
   } else if (!hardBlocked && overall >= 45 && trust >= 35 && netEvUsd >= 0) {
     verdict = 'CAUTION';
