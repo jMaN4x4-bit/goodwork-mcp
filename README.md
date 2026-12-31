@@ -63,11 +63,23 @@ Add `goodwork-mcp` to any stdio MCP client (Claude Code, Cursor, Antigravity, Co
 `overall = 0.35 * ROI + 0.35 * Trust + 0.20 * DoGood + 0.10 * Fun`
 
 - **Net EV:** `rewardUsd * winProbability - maxTokenBudgetUsd`
-- **Hard Spam Blocks:** `aggregator-bot-repo` (`bounty-plaza`, `bounty-radar`, `bounty-board`, `monetization-runtime`), `intake-queue-noise`, `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
+- **Hard Spam Blocks:** `aggregator-bot-repo` (`bounty-plaza`, `bounty-radar`, `bounty-board`, `monetization-runtime`), `intake-queue-noise`, `bounty-proposal-not-open` (`[Bounty Proposal]` self-proposals), `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
+- **Anti-Stale-Flood Scanning:** Runs `--sort created` alongside `--sort updated` queries and skips obvious spam/proposal repos before repo enrichment so stale bumps never crowd out fresh bounties.
 - **Crowding & Risk Signals:**
   - `crowded-competing-prs` — Issues with `>= 3` competing open PRs (matched via quoted `"#N"`) are downgraded out of `GO`; `>= 10` cap `winProbability` at `0.05` so flooded issues drop to `SKIP`.
   - `unescrowed-commitment` — Non-blocking caution (`-10` Trust) when an issue mentions `"not escrowed"`, `"no escrow"`, or `"unfunded"`.
 - **Stale Penalty:** Repos with no push in >180 days are flagged `stale-repo-over-180d` and blocked from `GO`
+
+## Automated 2-Hour Bounty Radar (GitHub Actions)
+
+`.github/workflows/bounty-radar.yml` runs `npm test` and `scripts/radar-alert.mjs` every 2 hours (`0 */2 * * *`) on GitHub Actions with `0` AI tokens:
+
+```bash
+# Preview alerts locally without creating any GitHub issue
+node scripts/radar-alert.mjs --dry-run --repo jMaN4x4-bit/goodwork-mcp
+```
+
+It stays quiet when nothing clears the gate, deduplicates against open `bounty-radar` issues, and opens a labeled issue only when a fresh, uncontested (`0` competing open PRs) **`GO`** bounty drops. You can also trigger it on demand via **Actions → GoodWork Bounty Radar → Run workflow**.
 
 ## Portable Assets
 - [`PROMPT.md`](./PROMPT.md) — Copy-paste master prompt + all 4 mode variants.

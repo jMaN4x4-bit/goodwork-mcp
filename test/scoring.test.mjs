@@ -110,6 +110,30 @@ describe('detectSpamSignals', () => {
     assert.ok(flags.some((f) => f.includes('aggregator')));
   });
 
+  it('flags [Bounty Proposal] self-proposals as bounty-proposal-not-open and hard-blocks them', () => {
+    const flags = detectSpamSignals({
+      repository: 'D2-Xode/xode-wiki-site',
+      title: '[Bounty Proposal] Vietnamese (vi) Network + Security — 50 USDT',
+      stars: 20,
+      archived: false,
+      pushedAt: '2026-12-30T12:00:00Z',
+    }, now);
+    assert.ok(flags.includes('bounty-proposal-not-open'));
+
+    const scored = scoreOpportunity({
+      repository: 'D2-Xode/xode-wiki-site',
+      title: '[Bounty Proposal] Vietnamese (vi) Network + Security — 50 USDT',
+      stars: 20,
+      license: 'MIT',
+      archived: false,
+      pushedAt: '2026-12-30T12:00:00Z',
+      createdAt: '2026-12-30T10:00:00Z',
+    }, { maxTokenBudgetUsd: 2, minNetEvUsd: 5, now });
+    assert.equal(scored.verdict, 'SKIP');
+    assert.ok(scored.riskFlags.includes('bounty-proposal-not-open'));
+    assert.equal(scored.createdAt, '2026-12-30T10:00:00Z');
+  });
+
   it('returns empty flags for a healthy active repo', () => {
     const flags = detectSpamSignals({
       repository: 'acme/cool-cli',

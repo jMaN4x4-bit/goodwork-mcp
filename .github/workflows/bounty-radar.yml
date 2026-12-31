@@ -1,0 +1,29 @@
+name: GoodWork Bounty Radar
+
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: goodwork-bounty-radar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Run GoodWork bounty radar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOODWORK_REPO: ${{ github.repository }}
+        run: node scripts/radar-alert.mjs --limit 20 --budget 2 --min-ev 5

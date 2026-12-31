@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { scoreOpportunity } from './scoring.mjs';
+import { detectSpamSignals, HARD_BLOCK_FLAGS, scoreOpportunity } from './scoring.mjs';
 
 export function defaultExec(args) {
   return execFileSync('gh', args, {
@@ -37,14 +37,23 @@ export function scanGithubBounties({
   now = new Date(),
 } = {}) {
   const perQuery = Math.max(5, Math.min(30, Number(limit) || 15));
+  const jsonFields = 'number,title,body,url,createdAt,updatedAt,repository,labels';
   const queries = [
+    [
+      'search', 'issues',
+      '--label', 'bounty',
+      '--state', 'open',
+      '--sort', 'created',
+      '--limit', String(perQuery),
+      '--json', jsonFields,
+    ],
     [
       'search', 'issues',
       '--label', 'bounty',
       '--state', 'open',
       '--sort', 'updated',
       '--limit', String(perQuery),
-      '--json', 'number,title,body,url,updatedAt,repository,labels',
+      '--json', jsonFields,
     ],
     [
       'search', 'issues',
@@ -52,7 +61,7 @@ export function scanGithubBounties({
       '--state', 'open',
       '--sort', 'updated',
       '--limit', String(perQuery),
-      '--json', 'number,title,body,url,updatedAt,repository,labels',
+      '--json', jsonFields,
     ],
   ];
 
@@ -80,15 +89,20 @@ export function scanGithubBounties({
   const seenRepos = new Set();
   for (const issue of uniqueIssues) {
     const repoName = issue.repository?.nameWithOwner;
-    if (repoName && !seenRepos.has(repoName)) {
-      seenRepos.add(repoName);
-      uniqueRepos.push(repoName);
-    }
+    if (!repoName || seenRepos.has(repoName)) continue;
+    // Skip obvious aggregator/intake/repost/proposal issues before spending repo-enrichment API calls.
+    const preFlags = detectSpamSignals(
+      { repository: repoName, title: issue.title || '', body: issue.body || '' },
+      now,
+    );
+    if (preFlags.some((f) => HARD_BLOCK_FLAGS.has(f))) continue;
+    seenRepos.add(repoName);
+    uniqueRepos.push(repoName);
   }
 
-  // Enrich up to 12 unique repositories to stay lean on API calls.
+  // Enrich up to 15 unique non-spam repositories to stay lean on API calls.
   const repoCache = new Map();
-  for (const repoName of uniqueRepos.slice(0, 12)) {
+  for (const repoName of uniqueRepos.slice(0, 15)) {
     try {
       const raw = execFn(['api', `repos/${repoName}`]);
       const data = safeJsonParse(raw, null);
@@ -117,6 +131,7 @@ export function scanGithubBounties({
       title: issue.title || '',
       body: issue.body || '',
       url: issue.url || '',
+      createdAt: issue.createdAt || null,
       updatedAt: issue.updatedAt || null,
       labels,
       stars: meta.stars ?? 0,

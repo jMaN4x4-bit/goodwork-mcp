@@ -72,6 +72,10 @@ export function detectSpamSignals(item = {}, now = new Date()) {
     flags.push('intake-queue-noise');
   }
 
+  if (/^\s*\[bounty\s+proposal\]/i.test(title)) {
+    flags.push('bounty-proposal-not-open');
+  }
+
   // Matches titles quoting another GitHub issue like "other/repo#123"
   const crossRefMatch = title.match(/\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#\d+\b/);
   if (crossRefMatch && crossRefMatch[1].toLowerCase() !== repo.toLowerCase()) {
@@ -99,9 +103,10 @@ export function detectSpamSignals(item = {}, now = new Date()) {
   return flags;
 }
 
-const HARD_BLOCK_FLAGS = new Set([
+export const HARD_BLOCK_FLAGS = new Set([
   'aggregator-bot-repo',
   'intake-queue-noise',
+  'bounty-proposal-not-open',
   'reposted-cross-reference',
   'archived-repo',
   'ghost-zero-star-cash-claim',
@@ -214,6 +219,7 @@ export function scoreOpportunity(item = {}, prefs = {}) {
     stars,
     license: item.license || null,
     pushedAt: item.pushedAt || null,
+    createdAt: item.createdAt || null,
     updatedAt: item.updatedAt || null,
     openPrCount,
     labels: item.labels || [],
