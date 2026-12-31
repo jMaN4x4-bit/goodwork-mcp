@@ -34,8 +34,20 @@ function makeFakeExec() {
     title: 'Bounty P1 (25 USDC): MCP integration',
     body: 'Well-scoped integration.',
     url: 'https://github.com/crowded/mcp-escrow/issues/111',
+    createdAt: '2026-12-25T15:43:02Z',
     updatedAt: '2026-12-27T15:43:02Z',
     repository: { name: 'mcp-escrow', nameWithOwner: 'crowded/mcp-escrow' },
+    labels: [{ name: 'bounty' }],
+  };
+
+  const proposalIssue = {
+    number: 40,
+    title: '[Bounty Proposal] Vietnamese (vi) Network + Security — 50 USDT',
+    body: 'Self-filed proposal.',
+    url: 'https://github.com/D2-Xode/xode-wiki-site/issues/40',
+    createdAt: '2026-12-30T15:00:00Z',
+    updatedAt: '2026-12-30T15:00:00Z',
+    repository: { name: 'xode-wiki-site', nameWithOwner: 'D2-Xode/xode-wiki-site' },
     labels: [{ name: 'bounty' }],
   };
 
@@ -45,6 +57,9 @@ function makeFakeExec() {
       if (joined.includes('opire')) {
         // Return duplicate of goodIssue to test deduplication
         return JSON.stringify([goodIssue]);
+      }
+      if (joined.includes('--sort created')) {
+        return JSON.stringify([proposalIssue, { ...goodIssue, createdAt: '2026-12-27T10:00:00Z' }]);
       }
       return JSON.stringify([goodIssue, crowdedIssue, spamIssue]);
     }
@@ -72,6 +87,14 @@ function makeFakeExec() {
         license: { spdx_id: 'MIT' },
       });
     }
+    if (args[0] === 'api' && args[1] === 'repos/D2-Xode/xode-wiki-site') {
+      return JSON.stringify({
+        stargazers_count: 20,
+        archived: false,
+        pushed_at: '2026-12-30T10:00:00Z',
+        license: { spdx_id: 'MIT' },
+      });
+    }
     if (args[0] === 'api' && args[1] === 'repos/acme/cli-toolkit/issues/14') {
       return JSON.stringify({
         number: 14,
@@ -90,18 +113,35 @@ function makeFakeExec() {
 }
 
 describe('scanGithubBounties', () => {
-  it('deduplicates, enriches repos, checks competing PRs, separates vetted from blocked, and sorts descending', () => {
+  it('deduplicates, enriches only non-spam repos, runs --sort created, checks competing PRs, and blocks proposals', () => {
+    const searchCalls = [];
+    const enrichedRepos = [];
+    const baseExec = makeFakeExec();
+    const spyExec = (args) => {
+      if (args[0] === 'search' && args[1] === 'issues') {
+        searchCalls.push(args.join(' '));
+      }
+      if (args[0] === 'api' && /^repos\/[^/]+\/[^/]+$/.test(args[1])) {
+        enrichedRepos.push(args[1]);
+      }
+      return baseExec(args);
+    };
+
     const result = scanGithubBounties({
       limit: 10,
       maxTokenBudgetUsd: 2,
       minNetEvUsd: 5,
-      execFn: makeFakeExec(),
+      execFn: spyExec,
       now: new Date('2026-12-27T16:00:00Z'),
     });
 
-    assert.equal(result.summary.totalUnique, 3);
+    assert.ok(searchCalls.some((c) => c.includes('--sort created') && c.includes('createdAt')), 'expected --sort created search with createdAt');
+    assert.ok(!enrichedRepos.includes('repos/spammer/bounty-plaza'), 'should skip enriching obvious spam aggregator repos');
+    assert.ok(!enrichedRepos.includes('repos/D2-Xode/xode-wiki-site'), 'should skip enriching [Bounty Proposal] repos');
+
+    assert.equal(result.summary.totalUnique, 4);
     assert.equal(result.summary.vettedCount, 1);
-    assert.equal(result.summary.blockedCount, 2);
+    assert.equal(result.summary.blockedCount, 3);
     assert.equal(result.vetted[0].repository, 'acme/cli-toolkit');
     assert.equal(result.vetted[0].verdict, 'GO');
     assert.equal(result.vetted[0].openPrCount, 0);
@@ -111,6 +151,12 @@ describe('scanGithubBounties', () => {
     assert.equal(crowded.openPrCount, 41);
     assert.ok(crowded.riskFlags.includes('crowded-competing-prs'));
     assert.equal(crowded.verdict, 'SKIP');
+
+    const proposal = result.blocked.find((i) => i.repository === 'D2-Xode/xode-wiki-site');
+    assert.ok(proposal, 'proposal issue should be blocked');
+    assert.equal(proposal.createdAt, '2026-12-30T15:00:00Z');
+    assert.ok(proposal.riskFlags.includes('bounty-proposal-not-open'));
+    assert.equal(proposal.verdict, 'SKIP');
 
     const spam = result.blocked.find((i) => i.repository === 'spammer/bounty-plaza');
     assert.ok(spam);
