@@ -1,0 +1,65 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "name": "io.github.jMaN4x4-bit/goodwork-mcp",
+  "title": "GoodWork MCP",
+  "description": "Zero-dependency MCP server for ethical AI bounty hunting and value creation (Make Profits, Have Fun, Do Good, Be Good).",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "url": "https://github.com/jMaN4x4-bit/goodwork-mcp",
+    "source": "github"
+  },
+  "transports": [
+    {
+      "type": "streamable-http",
+      "url": "http://localhost:3000/mcp",
+      "health": "/health",
+      "discovery": "/.well-known/mcp.json"
+    },
+    {
+      "type": "stdio",
+      "command": "node",
+      "args": ["bin/goodwork.mjs", "mcp"]
+    }
+  ],
+  "environmentVariables": [
+    {
+      "name": "PORT",
+      "description": "HTTP port to listen on (default 3000)",
+      "isRequired": false
+    },
+    {
+      "name": "GOODWORK_API_KEY",
+      "description": "Optional API key required on /mcp via Authorization Bearer or x-api-key",
+      "isRequired": false,
+      "isSecret": true
+    },
+    {
+      "name": "GITHUB_TOKEN",
+      "description": "Optional GitHub token for higher REST API rate limits during scan_github_bounties",
+      "isRequired": false,
+      "isSecret": true
+    },
+    {
+      "name": "GOODWORK_RATE_LIMIT_PER_MIN",
+      "description": "Per-IP sliding 60-second request limit on /mcp (default 60; set 0 to disable)",
+      "isRequired": false
+    },
+    {
+      "name": "GOODWORK_CORS_ORIGIN",
+      "description": "Access-Control-Allow-Origin header value (default *)",
+      "isRequired": false
+    }
+  ],
+  "tools": [
+    "scan_github_bounties",
+    "score_opportunity",
+    "preflight_ethics_check",
+    "generate_mission_prompt"
+  ],
+  "prompts": [
+    "goodwork-universal",
+    "goodwork-makefun",
+    "goodwork-oss-bounty"
+  ]
+}

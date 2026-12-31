@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { startMcpStdioServer } from '../src/mcp.mjs';
+import { startMcpHttpServer } from '../src/http.mjs';
 import { scanGithubBounties, fetchIssuePreflightContext } from '../src/github.mjs';
 import { preflightEthicsCheck } from '../src/ethics.mjs';
 import { generateMissionPrompt, PROMPT_MODES } from '../src/prompts.mjs';
@@ -27,6 +28,10 @@ function printHelp() {
 Usage:
   goodwork mcp
       Start the newline-delimited JSON-RPC 2.0 MCP server over stdio.
+
+  goodwork http [--port N] [--host ADDR]
+      Start the Streamable HTTP MCP server (default http://0.0.0.0:3000/mcp).
+      Env: PORT, HOST, GOODWORK_API_KEY, GOODWORK_CORS_ORIGIN, GOODWORK_RATE_LIMIT_PER_MIN, GITHUB_TOKEN.
 
   goodwork scan [--limit N] [--budget USD] [--min-ev USD] [--json]
       Scan live open GitHub bounty issues, filter spam, and score on 4 pillars.
@@ -85,6 +90,21 @@ try {
     case 'mcp':
       startMcpStdioServer();
       break;
+    case 'http': {
+      const port = flags.port !== undefined ? Number(flags.port) : Number(process.env.PORT || 3000);
+      const host = typeof flags.host === 'string' ? flags.host : (process.env.HOST || '0.0.0.0');
+      const rateLimitPerMin = process.env.GOODWORK_RATE_LIMIT_PER_MIN !== undefined
+        ? Number(process.env.GOODWORK_RATE_LIMIT_PER_MIN)
+        : 60;
+      startMcpHttpServer({
+        port,
+        host,
+        apiKey: process.env.GOODWORK_API_KEY || '',
+        corsOrigin: process.env.GOODWORK_CORS_ORIGIN || '*',
+        rateLimitPerMin,
+      });
+      break;
+    }
     case 'scan': {
       const scan = scanGithubBounties({
         limit: flags.limit ? Number(flags.limit) : 15,

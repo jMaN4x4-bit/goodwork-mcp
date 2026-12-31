@@ -4,13 +4,14 @@ import { preflightEthicsCheck } from './ethics.mjs';
 import { generateMissionPrompt, PROMPT_MODES } from './prompts.mjs';
 import { scanGithubBounties } from './github.mjs';
 
-const SERVER_INFO = { name: 'goodwork-mcp', version: '1.0.0' };
-const PROTOCOL_VERSION = '2024-11-05';
+export const SERVER_INFO = { name: 'goodwork-mcp', version: '1.0.0' };
+export const PROTOCOL_VERSION = '2024-11-05';
+export const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(['2025-03-26', '2024-11-05']);
 
 export const TOOLS = [
   {
     name: 'scan_github_bounties',
-    description: 'Scan live open GitHub bounty issues via gh CLI, filter out aggregator/spam bots, enrich top repos, and score candidates on ROI, Trust, Do Good, and Fun.',
+    description: 'Scan live open GitHub bounty issues via gh CLI (or GitHub REST API over HTTP), filter out aggregator/spam bots, enrich top repos, and score candidates on ROI, Trust, Do Good, and Fun.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -79,7 +80,7 @@ export const TOOLS = [
   },
 ];
 
-const PROMPT_CATALOG = [
+export const PROMPT_CATALOG = [
   {
     name: 'goodwork-universal',
     mode: 'universal',
@@ -157,12 +158,17 @@ export function handleRpcMessage(msg) {
 
   try {
     switch (method) {
-      case 'initialize':
+      case 'initialize': {
+        const requested = params?.protocolVersion;
+        const negotiated = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+          ? requested
+          : PROTOCOL_VERSION;
         return ok(id, {
-          protocolVersion: PROTOCOL_VERSION,
+          protocolVersion: negotiated,
           capabilities: { tools: {}, prompts: {} },
           serverInfo: SERVER_INFO,
         });
+      }
       case 'ping':
         return ok(id, {});
       case 'tools/list':

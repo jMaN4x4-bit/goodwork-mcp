@@ -10,6 +10,8 @@
   },
   "scripts": {
     "test": "node --test",
+    "start": "node bin/goodwork.mjs http",
+    "http": "node bin/goodwork.mjs http",
     "scan": "node bin/goodwork.mjs scan",
     "mcp": "node bin/goodwork.mjs mcp"
   },
