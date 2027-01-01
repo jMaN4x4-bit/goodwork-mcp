@@ -1,0 +1,10 @@
+version: 1
+name: goodwork-mcp
+description: "Ethical AI bounty scanner & ROI/ethics gate across GitHub, make.fun, and Opire (5 MCP tools + 3 mission prompts, zero dependencies)."
+runtime: typescript
+entry: bin/goodwork.mjs
+build:
+  install: node -v
+startCommand:
+  type: http
+  command: node bin/goodwork.mjs http

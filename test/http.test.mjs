@@ -156,7 +156,7 @@ describe('Streamable HTTP MCP server', () => {
       status: 'ok',
       server: 'goodwork-mcp',
       transport: 'streamable-http',
-      tools: 4,
+      tools: 5,
       prompts: 3,
     });
 
@@ -202,7 +202,7 @@ describe('Streamable HTTP MCP server', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
     });
     const toolsJson = await toolsRes.json();
-    assert.equal(toolsJson.result.tools.length, 4);
+    assert.equal(toolsJson.result.tools.length, 5);
 
     const promptsRes = await fetch(`${base}/mcp`, {
       method: 'POST',
@@ -253,7 +253,7 @@ describe('Streamable HTTP MCP server', () => {
     const batchJson = await batchRes.json();
     assert.equal(batchJson.length, 2);
     assert.deepEqual(batchJson[0].result, {});
-    assert.equal(batchJson[1].result.tools.length, 4);
+    assert.equal(batchJson[1].result.tools.length, 5);
 
     const sseRes = await fetch(`${base}/mcp`, {
       method: 'POST',
@@ -328,5 +328,48 @@ describe('Streamable HTTP MCP server', () => {
     const third = await call();
     assert.equal(third.status, 429);
     assert.ok(third.headers.get('retry-after'));
+  });
+
+  it('dispatches scan_all_bounties and caches repeated identical scan calls within cacheTtlMs', async () => {
+    let calls = 0;
+    const scanAllFn = async (args) => {
+      calls += 1;
+      return {
+        scannedAt: '2027-01-01T13:00:00.000Z',
+        sourceStatus: { github: { ok: true, count: 1 } },
+        summary: { totalUnique: 1, vettedCount: 1, goCount: 1, cautionCount: 0, blockedCount: 0, warnings: [] },
+        vetted: [{ repository: 'acme/multi', sourcesEcho: args.sources, callNumber: calls, verdict: 'GO' }],
+        blocked: [],
+      };
+    };
+
+    const server = createMcpHttpServer({ scanAllFn, cacheTtlMs: 60_000, rateLimitPerMin: 100 });
+    servers.push(server);
+    const base = await listen(server);
+
+    const reqBody = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'scan_all_bounties', arguments: { sources: ['github', 'opire'], limit: 5 } },
+    });
+
+    const first = await (await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: reqBody,
+    })).json();
+    const second = await (await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: reqBody,
+    })).json();
+
+    assert.equal(calls, 1);
+    const d1 = JSON.parse(first.result.content[0].text);
+    const d2 = JSON.parse(second.result.content[0].text);
+    assert.equal(d1.vetted[0].callNumber, 1);
+    assert.equal(d2.vetted[0].callNumber, 1);
+    assert.deepEqual(d1.vetted[0].sourcesEcho, ['github', 'opire']);
   });
 });

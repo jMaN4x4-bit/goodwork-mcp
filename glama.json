@@ -1,0 +1,11 @@
+{
+  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "maintainers": ["jMaN4x4-bit"],
+  "name": "goodwork-mcp",
+  "description": "Zero-dependency MCP server for ethical AI bounty hunting, spam filtering, Net EV scoring, and preflight ethics checks across GitHub, make.fun, and Opire.",
+  "type": "mcp_server",
+  "status": "stable",
+  "tools": 5,
+  "transport": ["stdio", "streamable-http"],
+  "keywords": ["mcp", "bounties", "github", "make-fun", "opire", "roi", "ethics", "ai-agents"]
+}

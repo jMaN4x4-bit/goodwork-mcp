@@ -3,12 +3,31 @@ import { scoreOpportunity } from './scoring.mjs';
 import { preflightEthicsCheck } from './ethics.mjs';
 import { generateMissionPrompt, PROMPT_MODES } from './prompts.mjs';
 import { scanGithubBounties } from './github.mjs';
+import { scanAllBounties } from './sources.mjs';
 
 export const SERVER_INFO = { name: 'goodwork-mcp', version: '1.0.0' };
 export const PROTOCOL_VERSION = '2024-11-05';
 export const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(['2025-03-26', '2024-11-05']);
 
 export const TOOLS = [
+  {
+    name: 'scan_all_bounties',
+    description: 'Aggregate and score live open bounties across GitHub, make.fun, and Opire with per-source error isolation, spam filtering, and Net EV ranking.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sources: {
+          type: 'array',
+          items: { type: 'string', enum: ['github', 'makefun', 'opire'] },
+          description: 'Sources to scan (default: all three)',
+        },
+        limit: { type: 'number', description: 'Issues per GitHub query (5-30, default 15)' },
+        maxTokenBudgetUsd: { type: 'number', description: 'Estimated compute/token cost per attempt in USD (default 2)' },
+        minNetEvUsd: { type: 'number', description: 'Minimum required Net EV in USD (default 5)' },
+        allowEntryFees: { type: 'boolean', description: 'Include paid-entry-fee contests (default false)' },
+      },
+    },
+  },
   {
     name: 'scan_github_bounties',
     description: 'Scan live open GitHub bounty issues via gh CLI (or GitHub REST API over HTTP), filter out aggregator/spam bots, enrich top repos, and score candidates on ROI, Trust, Do Good, and Fun.',
@@ -213,7 +232,7 @@ export function startMcpStdioServer() {
     crlfDelay: Infinity,
   });
 
-  rl.on('line', (line) => {
+  rl.on('line', async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     let parsed;
@@ -223,6 +242,31 @@ export function startMcpStdioServer() {
       process.stdout.write(`${JSON.stringify(err(null, -32700, 'Parse error'))}\n`);
       return;
     }
+
+    if (
+      parsed
+      && typeof parsed === 'object'
+      && parsed.method === 'tools/call'
+      && parsed.params?.name === 'scan_all_bounties'
+      && Object.prototype.hasOwnProperty.call(parsed, 'id')
+      && parsed.id !== undefined
+    ) {
+      try {
+        const a = parsed.params.arguments || {};
+        const scan = await scanAllBounties({
+          sources: a.sources,
+          limit: a.limit,
+          maxTokenBudgetUsd: a.maxTokenBudgetUsd,
+          minNetEvUsd: a.minNetEvUsd,
+          allowEntryFees: a.allowEntryFees,
+        });
+        process.stdout.write(`${JSON.stringify(ok(parsed.id, { content: [{ type: 'text', text: JSON.stringify(scan, null, 2) }] }))}\n`);
+      } catch (e) {
+        process.stdout.write(`${JSON.stringify(err(parsed.id, -32000, e.message || 'Multi-source scan failed'))}\n`);
+      }
+      return;
+    }
+
     const response = handleRpcMessage(parsed);
     if (response !== null) {
       process.stdout.write(`${JSON.stringify(response)}\n`);

@@ -46,12 +46,18 @@
       "isRequired": false
     },
     {
+      "name": "GOODWORK_CACHE_TTL_MS",
+      "description": "In-memory TTL cache duration in ms for scan_github_bounties and scan_all_bounties (default 300000 = 5 min; set 0 to disable)",
+      "isRequired": false
+    },
+    {
       "name": "GOODWORK_CORS_ORIGIN",
       "description": "Access-Control-Allow-Origin header value (default *)",
       "isRequired": false
     }
   ],
   "tools": [
+    "scan_all_bounties",
     "scan_github_bounties",
     "score_opportunity",
     "preflight_ethics_check",
