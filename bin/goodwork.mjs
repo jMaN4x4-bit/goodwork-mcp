@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { startMcpStdioServer } from '../src/mcp.mjs';
 import { startMcpHttpServer } from '../src/http.mjs';
+import { createApifyChargerFromEnv } from '../src/apify.mjs';
 import { scanGithubBounties, fetchIssuePreflightContext } from '../src/github.mjs';
 import { scanAllBounties } from '../src/sources.mjs';
 import { preflightEthicsCheck } from '../src/ethics.mjs';
@@ -32,7 +33,7 @@ Usage:
 
   goodwork http [--port N] [--host ADDR]
       Start the Streamable HTTP MCP server (default http://0.0.0.0:3000/mcp).
-      Env: PORT, HOST, GOODWORK_API_KEY, GOODWORK_CORS_ORIGIN, GOODWORK_RATE_LIMIT_PER_MIN, GOODWORK_CACHE_TTL_MS, GITHUB_TOKEN.
+      Env: PORT, ACTOR_WEB_SERVER_PORT, HOST, GOODWORK_API_KEY, GOODWORK_CORS_ORIGIN, GOODWORK_RATE_LIMIT_PER_MIN, GOODWORK_CACHE_TTL_MS, GOODWORK_APIFY_PPE, GITHUB_TOKEN.
 
   goodwork scan [--all] [--limit N] [--budget USD] [--min-ev USD] [--json]
       Scan live open GitHub bounty issues (or GitHub + make.fun + Opire with --all), filter spam, and score on 4 pillars.
@@ -93,7 +94,9 @@ async function main() {
       startMcpStdioServer();
       break;
     case 'http': {
-      const port = flags.port !== undefined ? Number(flags.port) : Number(process.env.PORT || 3000);
+      const port = flags.port !== undefined
+        ? Number(flags.port)
+        : Number(process.env.ACTOR_WEB_SERVER_PORT || process.env.ACTOR_STANDBY_PORT || process.env.PORT || 3000);
       const host = typeof flags.host === 'string' ? flags.host : (process.env.HOST || '0.0.0.0');
       const rateLimitPerMin = process.env.GOODWORK_RATE_LIMIT_PER_MIN !== undefined
         ? Number(process.env.GOODWORK_RATE_LIMIT_PER_MIN)
@@ -108,6 +111,7 @@ async function main() {
         corsOrigin: process.env.GOODWORK_CORS_ORIGIN || '*',
         rateLimitPerMin,
         cacheTtlMs,
+        chargeEventFn: createApifyChargerFromEnv(process.env),
       });
       break;
     }

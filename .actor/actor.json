@@ -1,0 +1,14 @@
+{
+  "actorSpecification": 1,
+  "name": "goodwork-mcp",
+  "title": "GoodWork MCP — Ethical AI Bounty Hunter & ROI Gate",
+  "description": "Zero-dependency Streamable HTTP MCP server for multi-source bounty scanning (GitHub, make.fun, Opire), spam filtering, Net EV scoring, and preflight ethics checks.",
+  "version": "1.0",
+  "usesStandbyMode": true,
+  "webServerMcpPath": "/mcp",
+  "minMemoryMbytes": 128,
+  "maxMemoryMbytes": 256,
+  "dockerfile": "../Dockerfile",
+  "dockerContextDir": "..",
+  "readme": "../README.md"
+}

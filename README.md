@@ -25,6 +25,9 @@ npm test
 # Scan live open GitHub bounty issues (requires signed-in `gh` CLI)
 node bin/goodwork.mjs scan --limit 15 --budget 2
 
+# Scan GitHub + make.fun + Opire together (multi-source, deduplicated)
+node bin/goodwork.mjs scan --all --limit 15 --budget 2
+
 # Generate a portable mission prompt (universal | makefun | github_oss | paid_mcp)
 node bin/goodwork.mjs prompt --mode universal --budget 2 --min-ev 5 --minutes 45
 
@@ -48,7 +51,8 @@ Add `goodwork-mcp` to any stdio MCP client (Claude Code, Cursor, Antigravity, Co
 ```
 
 ### Exposed MCP Tools
-- `scan_github_bounties` — Live GitHub bounty search via `gh`, spam filtering, repo enrichment, automatic competing-PR checks on up to 8 shortlisted candidates, and 4-pillar scoring.
+- `scan_all_bounties` — Multi-source aggregator scanning **GitHub + `make.fun` + Opire** with URL deduplication, per-source failure isolation, `unescrowed-commitment` cautions, and `paid-entry-fee` hard-blocks.
+- `scan_github_bounties` — Live GitHub bounty search via `gh` (or GitHub REST API over HTTP), spam filtering, repo enrichment, automatic competing-PR checks on up to 8 shortlisted candidates, and 4-pillar scoring.
 - `score_opportunity` — Deterministic 0–100 scoring across ROI, Trust, Do Good, and Fun + Net EV math.
 - `preflight_ethics_check` — Hard safety gate returning `APPROVE`, `HOLD_FOR_HUMAN`, or `BLOCK`.
 - `generate_mission_prompt` — Renders the customized GoodWork prompt for `universal`, `makefun`, `github_oss`, or `paid_mcp`.
@@ -57,6 +61,18 @@ Add `goodwork-mcp` to any stdio MCP client (Claude Code, Cursor, Antigravity, Co
 - `goodwork-universal`
 - `goodwork-makefun`
 - `goodwork-oss-bounty`
+
+## Remote Streamable HTTP, Docker & Marketplaces
+
+Run locally over Streamable HTTP (pure Node.js built-ins + 5-minute TTL caching):
+
+```bash
+node bin/goodwork.mjs http
+# or via Docker / GitHub Packages (GHCR)
+docker run -p 3000:3000 ghcr.io/jman4x4-bit/goodwork-mcp:latest
+```
+
+Ready-to-deploy configs are included for **MCPize** (`mcpize.yaml`), **Apify Multi-Tenant Server Actor** (`.actor/actor.json` + opt-in Pay-Per-Event charging in `src/apify.mjs`), **Glama** (`glama.json`), and the **Official MCP Registry** (`server.json` `2025-12-11` schema + `ghcr.io` image workflow). See [`docs/DEPLOY_HTTP.md`](./docs/DEPLOY_HTTP.md) for step-by-step launch instructions.
 
 ## The 4-Pillar Scoring Formula
 

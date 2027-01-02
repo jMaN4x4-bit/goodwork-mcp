@@ -1,6 +1,6 @@
 # Deploying & Monetizing GoodWork MCP
 
-`goodwork-mcp` speaks **MCP Streamable HTTP** (`2025-03-26` and `2024-11-05`) using pure Node.js 22 built-ins — zero `npm install`, zero supply-chain bloat, and built-in **5-minute TTL caching** (`GOODWORK_CACHE_TTL_MS=300000`) plus **multi-source scanning** (`scan_all_bounties`: GitHub + `make.fun` + `Opire`).
+`goodwork-mcp` speaks **MCP Streamable HTTP** (`2025-03-26` and `2024-11-05`) using pure Node.js 22 built-ins — zero `npm install`, zero supply-chain bloat, built-in **5-minute TTL caching** (`GOODWORK_CACHE_TTL_MS=300000`), **multi-source scanning** (`scan_all_bounties`: GitHub + `make.fun` + `Opire`), and optional **Apify Pay-Per-Event (PPE)** billing (`src/apify.mjs`).
 
 ## Open-Core Licensing Clarity
 
@@ -40,11 +40,49 @@ curl -X POST http://127.0.0.1:3000/mcp \
    - **Fiat route (Stripe Connect):** Complete Stripe Connect onboarding and offer Freemium + e.g. `$5–$9/mo` Pro subscription (monthly payouts on the 15th once balance reaches `$50`), **or**
    - **Crypto route (x402 USDC):** Price individual tool calls (e.g., `scan_all_bounties` at `$0.01–$0.05` USDC on Base) with no Stripe account needed.
 
-## 3. Free Directory Discovery on Glama
+## 3. Launch as a Multi-Tenant Apify Server Actor (Pay-Per-Event, 80% Share, `mcp.apify.com` Store)
 
-`glama.json` is included at the repo root — submit `https://github.com/jMaN4x4-bit/goodwork-mcp` at https://glama.ai/mcp/servers to pick up free organic search traffic pointing to your hosted MCPize URL.
+`.actor/actor.json` configures `goodwork-mcp` as a standby Streamable HTTP MCP Server Actor (`usesStandbyMode: true`, `webServerMcpPath: "/mcp"`, `128–256 MB` RAM) using the root `Dockerfile`.
 
-## 4. Deploy with Docker Anywhere
+- **Built-in runtime compatibility:** Reads `ACTOR_WEB_SERVER_PORT` / `ACTOR_STANDBY_PORT` / `PORT`, answers `x-apify-container-server-readiness-probe` with `200 Ready\n` on `/`, `/health`, and `GET /mcp`, and charges via Apify's `/v2/actor-runs/<runId>/charge` API before sending tool responses (zero external SDK dependency).
+- **Safe default for free/trial deploys:** `GOODWORK_APIFY_PPE` defaults to off so initial deployments never fail with HTTP 400 charge errors. Once your PPE events are configured in Apify Console, set **`GOODWORK_APIFY_PPE=1`** in the Actor's environment variables.
+
+Suggested Pay-Per-Event pricing (80% creator share minus platform compute for paid users):
+
+| Event Name | MCP Tool | Suggested Price | Primary? |
+| --- | --- | --- | --- |
+| `bounty-scan-all` | `scan_all_bounties` | `$0.02` | Yes |
+| `bounty-scan-github` | `scan_github_bounties` | `$0.01` | No |
+| `opportunity-score` | `score_opportunity` | `$0.002` | No |
+| `ethics-check` | `preflight_ethics_check` | `$0.002` | No |
+| `mission-prompt` | `generate_mission_prompt` | `$0.002` | No |
+
+1. Create an Actor in Apify Console connected to **`jMaN4x4-bit/goodwork-mcp`** (GitHub auto-reads `.actor/actor.json` and `Dockerfile`).
+2. Add the 5 custom events above under **Publication → Monetization → Pay per event** and mark `bounty-scan-all` as the primary event.
+3. Add env vars `GOODWORK_APIFY_PPE=1` (and optional `GITHUB_TOKEN`) and switch tenancy to **Multi-tenant** so callers get shared warm runs and instant `mcp.apify.com` store discovery.
+
+## 4. Publish OCI Package (`ghcr.io`) & Official MCP Registry (`registry.modelcontextprotocol.io`)
+
+`server.json` follows the Official MCP Registry **`2025-12-11`** schema pointing to `ghcr.io/jman4x4-bit/goodwork-mcp:1.0.0`, and `Dockerfile` carries the matching `LABEL io.modelcontextprotocol.server.name="io.github.jMaN4x4-bit/goodwork-mcp"` ownership proof.
+
+1. **Publish the Docker package (zero external secrets needed):**
+   - Go to **Actions → Publish Docker Image (GHCR) → Run workflow** (or publish a `v1.0.0` GitHub Release).
+   - Under **Packages → `goodwork-mcp` → Package settings**, change visibility to **Public** so the registry and users can pull `ghcr.io/jman4x4-bit/goodwork-mcp:1.0.0`.
+2. **Register once upstream (feeds downstream catalogs like Glama, PulseMCP & agentage):**
+   ```bash
+   brew install mcp-publisher   # or grab a release binary from modelcontextprotocol/registry
+   mcp-publisher validate
+   mcp-publisher login github
+   mcp-publisher publish
+   ```
+
+## 5. Free Directory Discovery on Glama
+
+`glama.json` is included at the repo root — submit `https://github.com/jMaN4x4-bit/goodwork-mcp` at https://glama.ai/mcp/servers to pick up free organic search traffic pointing to your hosted MCPize or Apify URL.
+
+> **Note on Smithery:** Smithery shut down managed MCP proxy/connection hosting on October 31, 2026 (remaining a non-proxied registry), so `smithery.yaml` is intentionally omitted.
+
+## 6. Deploy with Docker Anywhere
 
 ```bash
 docker build -t goodwork-mcp .
@@ -55,7 +93,7 @@ docker run -p 3000:3000 \
   goodwork-mcp
 ```
 
-## 5. Connect Any Remote MCP Client
+## 7. Connect Any Remote MCP Client
 
 ```json
 {
