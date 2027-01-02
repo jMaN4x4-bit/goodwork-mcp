@@ -79,7 +79,7 @@ Ready-to-deploy configs are included for **MCPize** (`mcpize.yaml`), **Apify Mul
 `overall = 0.35 * ROI + 0.35 * Trust + 0.20 * DoGood + 0.10 * Fun`
 
 - **Net EV:** `rewardUsd * winProbability - maxTokenBudgetUsd`
-- **Hard Spam Blocks:** `aggregator-bot-repo` (`bounty-plaza`, `bounty-radar`, `bounty-board`, `monetization-runtime`), `intake-queue-noise`, `bounty-proposal-not-open` (`[Bounty Proposal]` self-proposals), `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
+- **Hard Spam Blocks:** `aggregator-bot-repo` (`bounty-plaza`, `bounty-radar`, `bounty-board`, `monetization-runtime`), `intake-queue-noise`, `bounty-proposal-not-open` (`[Bounty Proposal]` self-proposals), `prompt-injection-honeypot` (system-prompt/secret exfiltration lures), `reposted-cross-reference`, `archived-repo`, `ghost-zero-star-cash-claim`
 - **Anti-Stale-Flood Scanning:** Runs `--sort created` alongside `--sort updated` queries and skips obvious spam/proposal repos before repo enrichment so stale bumps never crowd out fresh bounties.
 - **Crowding & Risk Signals:**
   - `crowded-competing-prs` — Issues with `>= 3` competing open PRs (matched via quoted `"#N"`) are downgraded out of `GO`; `>= 10` cap `winProbability` at `0.05` so flooded issues drop to `SKIP`.

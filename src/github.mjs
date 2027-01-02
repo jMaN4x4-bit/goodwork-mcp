@@ -210,6 +210,7 @@ export function fetchIssuePreflightContext(repo, issueNumber, execFn = defaultEx
     repo,
     issueNumber: num,
     title: issueData.title || '',
+    body: issueData.body || '',
     state: issueData.state || 'unknown',
     archived: Boolean(repoData.archived),
     license: repoData.license?.spdx_id || null,
