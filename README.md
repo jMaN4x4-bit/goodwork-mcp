@@ -101,6 +101,15 @@ It stays quiet when nothing clears the gate, deduplicates against open `bounty-r
 - [`PROMPT.md`](./PROMPT.md) — Copy-paste master prompt + all 4 mode variants.
 - [`SKILL.md`](./SKILL.md) — Drop-in Agent Skill definition.
 
+## Support
+
+If `goodwork-mcp` saves you tokens or helps you land a clean bounty, optional tips are welcome:
+
+- **Solana (`SOL` / `USDC` SPL):**
+  ```text
+  BnquP4h2Hp2CMBu8k1CGVz5jeskZkVsAsqc2hcDor6Hj
+  ```
+
 ## License
 
 MIT © 2026 jMaN4x4-bit
