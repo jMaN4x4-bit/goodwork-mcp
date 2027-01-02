@@ -2,6 +2,7 @@
 import { startMcpStdioServer } from '../src/mcp.mjs';
 import { startMcpHttpServer } from '../src/http.mjs';
 import { scanGithubBounties, fetchIssuePreflightContext } from '../src/github.mjs';
+import { scanAllBounties } from '../src/sources.mjs';
 import { preflightEthicsCheck } from '../src/ethics.mjs';
 import { generateMissionPrompt, PROMPT_MODES } from '../src/prompts.mjs';
 
@@ -31,10 +32,10 @@ Usage:
 
   goodwork http [--port N] [--host ADDR]
       Start the Streamable HTTP MCP server (default http://0.0.0.0:3000/mcp).
-      Env: PORT, HOST, GOODWORK_API_KEY, GOODWORK_CORS_ORIGIN, GOODWORK_RATE_LIMIT_PER_MIN, GITHUB_TOKEN.
+      Env: PORT, HOST, GOODWORK_API_KEY, GOODWORK_CORS_ORIGIN, GOODWORK_RATE_LIMIT_PER_MIN, GOODWORK_CACHE_TTL_MS, GITHUB_TOKEN.
 
-  goodwork scan [--limit N] [--budget USD] [--min-ev USD] [--json]
-      Scan live open GitHub bounty issues, filter spam, and score on 4 pillars.
+  goodwork scan [--all] [--limit N] [--budget USD] [--min-ev USD] [--json]
+      Scan live open GitHub bounty issues (or GitHub + make.fun + Opire with --all), filter spam, and score on 4 pillars.
 
   goodwork prompt [--mode MODE] [--budget USD] [--min-ev USD] [--minutes N] [--max-spend USD]
       Generate a portable GoodWork prompt. Modes: ${Object.keys(PROMPT_MODES).join(', ')}.
@@ -48,7 +49,7 @@ function formatScanTable(scan) {
   const s = scan.summary;
   const lines = [
     `GoodWork Live Scan (${scan.scannedAt})`,
-    `Unique: ${s.totalUnique} | Enriched repos: ${s.reposEnriched} | Vetted: ${s.vettedCount} (${s.goCount} GO, ${s.cautionCount} CAUTION) | Blocked: ${s.blockedCount}`,
+    `Unique: ${s.totalUnique} | Enriched repos: ${s.reposEnriched ?? '-'} | Vetted: ${s.vettedCount} (${s.goCount} GO, ${s.cautionCount} CAUTION) | Blocked: ${s.blockedCount}`,
     '',
   ];
 
@@ -56,8 +57,9 @@ function formatScanTable(scan) {
     lines.push('VETTED OPPORTUNITIES:');
     for (const item of scan.vetted) {
       const reward = item.reward ? `${item.reward.raw} (~$${item.reward.approximateUsd})` : 'unlisted';
+      const src = item.source ? `[${item.source}] ` : '';
       lines.push(
-        `  [${item.verdict}] ${item.overall}/100 | Net EV $${item.netEvUsd.toFixed(2)} | ${reward} | ★${item.stars} | ${item.repository}#${item.number ?? '?'}`,
+        `  [${item.verdict}] ${item.overall}/100 | Net EV $${item.netEvUsd.toFixed(2)} | ${reward} | ★${item.stars} | ${src}${item.repository}#${item.number ?? '?'}`,
       );
       lines.push(`         ${item.title}`);
       lines.push(`         ${item.url}`);
@@ -85,7 +87,7 @@ function formatScanTable(scan) {
 const [, , cmd = 'help', ...rest] = process.argv;
 const flags = parseFlags(rest);
 
-try {
+async function main() {
   switch (cmd) {
     case 'mcp':
       startMcpStdioServer();
@@ -96,21 +98,26 @@ try {
       const rateLimitPerMin = process.env.GOODWORK_RATE_LIMIT_PER_MIN !== undefined
         ? Number(process.env.GOODWORK_RATE_LIMIT_PER_MIN)
         : 60;
+      const cacheTtlMs = process.env.GOODWORK_CACHE_TTL_MS !== undefined
+        ? Number(process.env.GOODWORK_CACHE_TTL_MS)
+        : 300_000;
       startMcpHttpServer({
         port,
         host,
         apiKey: process.env.GOODWORK_API_KEY || '',
         corsOrigin: process.env.GOODWORK_CORS_ORIGIN || '*',
         rateLimitPerMin,
+        cacheTtlMs,
       });
       break;
     }
     case 'scan': {
-      const scan = scanGithubBounties({
+      const opts = {
         limit: flags.limit ? Number(flags.limit) : 15,
         maxTokenBudgetUsd: flags.budget ? Number(flags.budget) : 2,
         minNetEvUsd: flags['min-ev'] ? Number(flags['min-ev']) : 5,
-      });
+      };
+      const scan = flags.all ? await scanAllBounties(opts) : scanGithubBounties(opts);
       if (flags.json) {
         process.stdout.write(`${JSON.stringify(scan, null, 2)}\n`);
       } else {
@@ -152,7 +159,9 @@ try {
       printHelp();
       process.exitCode = 1;
   }
-} catch (error) {
+}
+
+main().catch((error) => {
   console.error(`Error: ${error.message}`);
   process.exitCode = 1;
-}
+});

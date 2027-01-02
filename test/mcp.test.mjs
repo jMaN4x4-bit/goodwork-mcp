@@ -205,6 +205,7 @@ describe('handleRpcMessage', () => {
     assert.deepEqual(names, [
       'generate_mission_prompt',
       'preflight_ethics_check',
+      'scan_all_bounties',
       'scan_github_bounties',
       'score_opportunity',
     ]);
@@ -326,7 +327,7 @@ describe('MCP stdio end-to-end', () => {
     assert.equal(lines[0].id, 1);
     assert.equal(lines[0].result.serverInfo.name, 'goodwork-mcp');
     assert.equal(lines[1].id, 2);
-    assert.equal(lines[1].result.tools.length, 4);
+    assert.equal(lines[1].result.tools.length, 5);
     assert.equal(lines[2].id, 3);
     assert.equal(JSON.parse(lines[2].result.content[0].text).verdict, 'GO');
     assert.equal(lines[3].id, 4);

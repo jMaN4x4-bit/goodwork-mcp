@@ -9,6 +9,7 @@ import {
   handleRpcMessage,
 } from './mcp.mjs';
 import { scanGithubBountiesRest } from './github-rest.mjs';
+import { scanAllBounties } from './sources.mjs';
 
 function timingSafeMatch(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
@@ -119,22 +120,72 @@ function prefersSseOnly(acceptHeader) {
   return accept.includes('text/event-stream') && !accept.includes('application/json');
 }
 
-async function handleOneRpc(msg, scanFn) {
+function createTtlCache(ttlMs) {
+  const store = new Map();
+  return {
+    get(key) {
+      if (!Number.isFinite(ttlMs) || ttlMs <= 0) return null;
+      const entry = store.get(key);
+      if (!entry) return null;
+      if (Date.now() >= entry.expiresAt) {
+        store.delete(key);
+        return null;
+      }
+      return entry.value;
+    },
+    set(key, value) {
+      if (!Number.isFinite(ttlMs) || ttlMs <= 0) return;
+      store.set(key, { value, expiresAt: Date.now() + ttlMs });
+      if (store.size > 200) {
+        const now = Date.now();
+        for (const [k, v] of store.entries()) {
+          if (now >= v.expiresAt) store.delete(k);
+        }
+      }
+    },
+  };
+}
+
+function stableCacheKey(toolName, args = {}) {
+  const sorted = Object.keys(args || {})
+    .sort()
+    .reduce((acc, k) => {
+      acc[k] = args[k];
+      return acc;
+    }, {});
+  return `${toolName}:${JSON.stringify(sorted)}`;
+}
+
+async function handleOneRpc(msg, { scanFn, scanAllFn, cache }) {
   if (
     msg
     && typeof msg === 'object'
     && msg.method === 'tools/call'
-    && msg.params?.name === 'scan_github_bounties'
+    && (msg.params?.name === 'scan_github_bounties' || msg.params?.name === 'scan_all_bounties')
     && Object.prototype.hasOwnProperty.call(msg, 'id')
     && msg.id !== undefined
   ) {
     try {
+      const toolName = msg.params.name;
       const a = msg.params.arguments || {};
-      const scan = await scanFn({
-        limit: a.limit,
-        maxTokenBudgetUsd: a.maxTokenBudgetUsd,
-        minNetEvUsd: a.minNetEvUsd,
-      });
+      const key = stableCacheKey(toolName, a);
+      let scan = cache.get(key);
+      if (!scan) {
+        scan = toolName === 'scan_all_bounties'
+          ? await scanAllFn({
+              sources: a.sources,
+              limit: a.limit,
+              maxTokenBudgetUsd: a.maxTokenBudgetUsd,
+              minNetEvUsd: a.minNetEvUsd,
+              allowEntryFees: a.allowEntryFees,
+            })
+          : await scanFn({
+              limit: a.limit,
+              maxTokenBudgetUsd: a.maxTokenBudgetUsd,
+              minNetEvUsd: a.minNetEvUsd,
+            });
+        cache.set(key, scan);
+      }
       return {
         jsonrpc: '2.0',
         id: msg.id,
@@ -173,10 +224,14 @@ export function createMcpHttpServer({
   corsOrigin = '*',
   rateLimitPerMin = 60,
   maxBodyBytes = 1048576,
+  cacheTtlMs = 300_000,
   scanFn = scanGithubBountiesRest,
+  scanAllFn = scanAllBounties,
 } = {}) {
   const checkRateLimit = createRateLimiter(rateLimitPerMin);
+  const cache = createTtlCache(cacheTtlMs);
   const configuredKey = String(apiKey || '').trim();
+  const dispatchCtx = { scanFn, scanAllFn, cache };
 
   return http.createServer(async (req, res) => {
     setCorsHeaders(res, corsOrigin);
@@ -276,7 +331,7 @@ export function createMcpHttpServer({
     if (Array.isArray(parsed)) {
       const results = [];
       for (const item of parsed) {
-        const out = await handleOneRpc(item, scanFn);
+        const out = await handleOneRpc(item, dispatchCtx);
         if (out !== null) {
           if (out.result?.protocolVersion) responseProto = out.result.protocolVersion;
           results.push(out);
@@ -284,7 +339,7 @@ export function createMcpHttpServer({
       }
       payload = results.length > 0 ? results : null;
     } else {
-      payload = await handleOneRpc(parsed, scanFn);
+      payload = await handleOneRpc(parsed, dispatchCtx);
       if (payload?.result?.protocolVersion) {
         responseProto = payload.result.protocolVersion;
       }
@@ -314,14 +369,24 @@ export function startMcpHttpServer({
   corsOrigin = '*',
   rateLimitPerMin = 60,
   maxBodyBytes = 1048576,
+  cacheTtlMs = 300_000,
   scanFn = scanGithubBountiesRest,
+  scanAllFn = scanAllBounties,
 } = {}) {
-  const server = createMcpHttpServer({ apiKey, corsOrigin, rateLimitPerMin, maxBodyBytes, scanFn });
+  const server = createMcpHttpServer({
+    apiKey,
+    corsOrigin,
+    rateLimitPerMin,
+    maxBodyBytes,
+    cacheTtlMs,
+    scanFn,
+    scanAllFn,
+  });
   server.listen(port, host, () => {
     const addr = server.address();
     const shownPort = typeof addr === 'object' && addr ? addr.port : port;
     process.stderr.write(
-      `goodwork-mcp Streamable HTTP listening on http://${host}:${shownPort}/mcp (health: /health)\n`,
+      `goodwork-mcp Streamable HTTP listening on http://${host}:${shownPort}/mcp (health: /health, cacheTtlMs: ${cacheTtlMs})\n`,
     );
   });
   return server;
