@@ -65,7 +65,10 @@ export function createApifyCharger({
     let data = {};
     if (text) {
       try {
-        data = JSON.parse(text);
+        const parsed = JSON.parse(text);
+        data = parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object'
+          ? parsed.data
+          : parsed;
       } catch {
         data = {};
       }

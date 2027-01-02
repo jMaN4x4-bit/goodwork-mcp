@@ -98,6 +98,7 @@ describe('createApifyCharger', () => {
     assert.equal(out.charged, true);
     assert.equal(out.status, 201);
     assert.equal(out.eventName, 'bounty-scan-all');
+    assert.deepEqual(out.data, { chargedCount: 1, eventChargeLimitReached: false });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://api.apify.com/v2/actor-runs/run%2F123/charge');
     assert.equal(calls[0].init.method, 'POST');
@@ -284,6 +285,36 @@ describe('Streamable HTTP Apify Server Actor integration', () => {
     })).json();
     assert.equal(limitBody.error.code, -32002);
     assert.equal(limitBody.result, undefined);
+  });
+
+  it('unwraps Apify v2 { data } envelope when real createApifyCharger hits spending limit', async () => {
+    const charger = createApifyCharger({
+      token: 'apify_secret',
+      actorRunId: 'run-v2',
+      fetchFn: async () => makeOkResponse({
+        data: { chargedCount: 0, eventChargeLimitReached: true },
+      }),
+    });
+    const server = createMcpHttpServer({
+      rateLimitPerMin: 100,
+      chargeEventFn: charger,
+    });
+    servers.push(server);
+    const base = await listen(server);
+
+    const body = await (await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Actor-Request-ID': 'req-v2-lim' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'score_opportunity', arguments: { repository: 'acme/a', title: '$100 fix' } },
+      }),
+    })).json();
+
+    assert.equal(body.error.code, -32002);
+    assert.equal(body.result, undefined);
   });
 
   it('charges both successful tools/call items in a batch with distinct idempotency keys', async () => {
