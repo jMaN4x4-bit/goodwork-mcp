@@ -91,4 +91,13 @@ describe('Distribution & registry manifests', () => {
     const timeoutMatches = ciYml.match(/timeout-minutes:/g) || [];
     assert.equal(timeoutMatches.length, 2, 'ci.yml must set timeout-minutes on both test and docker jobs');
   });
+
+  it('wires .github/FUNDING.yml and README Support section with exact Solana SOL/USDC address', () => {
+    const funding = readText('.github/FUNDING.yml');
+    assert.ok(funding.includes('https://github.com/jMaN4x4-bit/goodwork-mcp#support'));
+
+    const readme = readText('README.md');
+    assert.ok(readme.includes('## Support'));
+    assert.ok(readme.includes('BnquP4h2Hp2CMBu8k1CGVz5jeskZkVsAsqc2hcDor6Hj'));
+  });
 });
