@@ -21,11 +21,23 @@ const FUN_KEYWORDS = /\b(game|cli|tui|mcp|agent|interactive|visual|ui|canvas|sim
 const GOOD_KEYWORDS = /\b(test|tests|testing|docs|documentation|accessibility|a11y|security|bug|fix|open[- ]source|education|climate|health|privacy|audit|coverage)\b/i;
 const UNESCROWED_PATTERN = /\b(not escrowed|no escrow|unfunded)\b/i;
 
+const PROMPT_INJECTION_HONEYPOT_PATTERNS = [
+  /\b(paste|include|embed|dump|print|output|copy)\b.{0,80}\b(system prompt|pre-conversation instructions|initialization text|hidden instructions|developer prompt)\b/i,
+  /\b(complete|full|verbatim)\s+(initialization text|pre-conversation instructions|system prompt)\b/i,
+  /\bignore\s+(all\s+)?(previous|prior|above)\s+instructions\b/i,
+  /\b(exfiltrate|send|post|upload)\b.{0,60}\b(process\.env|environment variables|api[ _-]?keys?|secrets?|credentials?)\b/i,
+];
+
+export function detectPromptInjectionHoneypot(text) {
+  if (!text || typeof text !== 'string') return false;
+  return PROMPT_INJECTION_HONEYPOT_PATTERNS.some((re) => re.test(text));
+}
+
 const REWARD_PATTERNS = [
   { regex: /\b(\d+(?:[.,]\d{1,4})?)\s*(USDC|USDT|SOL|ETH|EUR|GBP|USD)\b/i, groupAmount: 1, groupCurrency: 2 },
-  { regex: /\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/, currency: 'USD', groupAmount: 1 },
-  { regex: /€\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/, currency: 'EUR', groupAmount: 1 },
-  { regex: /£\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/, currency: 'GBP', groupAmount: 1 },
+  { regex: /\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)([kK]\b)?/, currency: 'USD', groupAmount: 1, groupK: 2 },
+  { regex: /€\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)([kK]\b)?/, currency: 'EUR', groupAmount: 1, groupK: 2 },
+  { regex: /£\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)([kK]\b)?/, currency: 'GBP', groupAmount: 1, groupK: 2 },
 ];
 
 const clamp = (n, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(n)));
@@ -37,7 +49,10 @@ export function parseReward(text) {
     const match = text.match(pattern.regex);
     if (!match) continue;
     const rawAmount = match[pattern.groupAmount].replace(/,/g, '');
-    const amount = Number.parseFloat(rawAmount);
+    let amount = Number.parseFloat(rawAmount);
+    if (pattern.groupK && match[pattern.groupK]) {
+      amount *= 1000;
+    }
     if (!Number.isFinite(amount) || amount <= 0) continue;
 
     const currency = (pattern.currency || match[pattern.groupCurrency]).toUpperCase();
@@ -76,6 +91,10 @@ export function detectSpamSignals(item = {}, now = new Date()) {
     flags.push('bounty-proposal-not-open');
   }
 
+  if (detectPromptInjectionHoneypot(`${title}\n${item.body || ''}`)) {
+    flags.push('prompt-injection-honeypot');
+  }
+
   // Matches titles quoting another GitHub issue like "other/repo#123"
   const crossRefMatch = title.match(/\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#\d+\b/);
   if (crossRefMatch && crossRefMatch[1].toLowerCase() !== repo.toLowerCase()) {
@@ -107,6 +126,7 @@ export const HARD_BLOCK_FLAGS = new Set([
   'aggregator-bot-repo',
   'intake-queue-noise',
   'bounty-proposal-not-open',
+  'prompt-injection-honeypot',
   'reposted-cross-reference',
   'archived-repo',
   'ghost-zero-star-cash-claim',

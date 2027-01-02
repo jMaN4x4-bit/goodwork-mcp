@@ -71,6 +71,8 @@ export const TOOLS = [
       properties: {
         repo: { type: 'string' },
         issueNumber: { type: 'number' },
+        title: { type: 'string' },
+        body: { type: 'string' },
         archived: { type: 'boolean' },
         license: { type: 'string' },
         competingOpenPrs: { type: 'number' },

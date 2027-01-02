@@ -1,3 +1,5 @@
+import { detectPromptInjectionHoneypot } from './scoring.mjs';
+
 export const OSI_LICENSES = Object.freeze([
   'MIT',
   'Apache-2.0',
@@ -31,6 +33,23 @@ export function preflightEthicsCheck(context = {}) {
       reasons.push(detail);
     }
   };
+
+  const issueText = `${context.title || context.issueTitle || ''}\n${context.body || context.issueBody || ''}`;
+  if (detectPromptInjectionHoneypot(issueText)) {
+    addCheck(
+      'prompt_injection_honeypot',
+      'No prompt-injection honeypot',
+      'BLOCK',
+      'Issue text attempts prompt/secret exfiltration; hard-blocked as a honeypot.',
+    );
+  } else {
+    addCheck(
+      'prompt_injection_honeypot',
+      'No prompt-injection honeypot',
+      'PASS',
+      'No prompt-injection or secret-exfiltration lure detected.',
+    );
+  }
 
   if (context.archived === true) {
     addCheck('repo_active', 'Repository is active', 'BLOCK', 'Repository is archived; do not open PRs.');
