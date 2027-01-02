@@ -10,6 +10,7 @@ import {
 } from './mcp.mjs';
 import { scanGithubBountiesRest } from './github-rest.mjs';
 import { scanAllBounties } from './sources.mjs';
+import { resolveApifyEventName } from './apify.mjs';
 
 function timingSafeMatch(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
@@ -32,7 +33,7 @@ function extractApiKey(req) {
 function setCorsHeaders(res, corsOrigin) {
   res.setHeader('Access-Control-Allow-Origin', corsOrigin);
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, x-api-key, MCP-Protocol-Version, Mcp-Session-Id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, x-api-key, MCP-Protocol-Version, Mcp-Session-Id, X-Actor-Request-ID, X-Apify-Authorization');
   res.setHeader('Access-Control-Expose-Headers', 'MCP-Protocol-Version, Mcp-Session-Id, Retry-After');
 }
 
@@ -219,6 +220,48 @@ function buildDiscoveryDocument() {
   };
 }
 
+async function chargeIfNeeded(reqItem, resItem, { chargeEventFn, requestId, callIndex }) {
+  if (
+    !chargeEventFn
+    || !resItem
+    || reqItem?.method !== 'tools/call'
+    || resItem.error
+    || resItem.result?.isError
+  ) {
+    return resItem;
+  }
+
+  const eventName = resolveApifyEventName(reqItem.params?.name);
+  if (!eventName) return resItem;
+
+  const idempotencyKey = `${requestId || crypto.randomUUID()}:${eventName}:${callIndex}`;
+  try {
+    const chargeResult = await chargeEventFn({
+      eventName,
+      requestId,
+      idempotencyKey,
+      count: 1,
+    });
+    if (
+      chargeResult?.data?.eventChargeLimitReached === true
+      && Number(chargeResult?.data?.chargedCount ?? 0) === 0
+    ) {
+      return {
+        jsonrpc: '2.0',
+        id: reqItem.id ?? null,
+        error: { code: -32002, message: 'Apify spending limit reached for tool call.' },
+      };
+    }
+    return resItem;
+  } catch {
+    return {
+      jsonrpc: '2.0',
+      id: reqItem.id ?? null,
+      error: { code: -32002, message: 'Apify pay-per-event charge failed; result withheld.' },
+    };
+  }
+}
+
 export function createMcpHttpServer({
   apiKey = '',
   corsOrigin = '*',
@@ -227,6 +270,7 @@ export function createMcpHttpServer({
   cacheTtlMs = 300_000,
   scanFn = scanGithubBountiesRest,
   scanAllFn = scanAllBounties,
+  chargeEventFn = null,
 } = {}) {
   const checkRateLimit = createRateLimiter(rateLimitPerMin);
   const cache = createTtlCache(cacheTtlMs);
@@ -242,6 +286,16 @@ export function createMcpHttpServer({
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
+      return;
+    }
+
+    if (req.headers['x-apify-container-server-readiness-probe']) {
+      const body = 'Ready\n';
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+      });
+      res.end(body);
       return;
     }
 
@@ -325,21 +379,27 @@ export function createMcpHttpServer({
     }
 
     const headerProto = req.headers['mcp-protocol-version'];
+    const requestId = typeof req.headers['x-actor-request-id'] === 'string'
+      ? req.headers['x-actor-request-id'].trim()
+      : '';
     let responseProto = SUPPORTED_PROTOCOL_VERSIONS.includes(headerProto) ? headerProto : PROTOCOL_VERSION;
     let payload = null;
 
     if (Array.isArray(parsed)) {
       const results = [];
-      for (const item of parsed) {
-        const out = await handleOneRpc(item, dispatchCtx);
-        if (out !== null) {
+      for (let i = 0; i < parsed.length; i += 1) {
+        const item = parsed[i];
+        const rawOut = await handleOneRpc(item, dispatchCtx);
+        if (rawOut !== null) {
+          const out = await chargeIfNeeded(item, rawOut, { chargeEventFn, requestId, callIndex: i });
           if (out.result?.protocolVersion) responseProto = out.result.protocolVersion;
           results.push(out);
         }
       }
       payload = results.length > 0 ? results : null;
     } else {
-      payload = await handleOneRpc(parsed, dispatchCtx);
+      const rawOut = await handleOneRpc(parsed, dispatchCtx);
+      payload = await chargeIfNeeded(parsed, rawOut, { chargeEventFn, requestId, callIndex: 0 });
       if (payload?.result?.protocolVersion) {
         responseProto = payload.result.protocolVersion;
       }
@@ -372,6 +432,7 @@ export function startMcpHttpServer({
   cacheTtlMs = 300_000,
   scanFn = scanGithubBountiesRest,
   scanAllFn = scanAllBounties,
+  chargeEventFn = null,
 } = {}) {
   const server = createMcpHttpServer({
     apiKey,
@@ -381,6 +442,7 @@ export function startMcpHttpServer({
     cacheTtlMs,
     scanFn,
     scanAllFn,
+    chargeEventFn,
   });
   server.listen(port, host, () => {
     const addr = server.address();

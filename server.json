@@ -1,71 +1,56 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.jMaN4x4-bit/goodwork-mcp",
   "title": "GoodWork MCP",
-  "description": "Zero-dependency MCP server for ethical AI bounty hunting and value creation (Make Profits, Have Fun, Do Good, Be Good).",
+  "description": "Zero-dep MCP server for ethical AI bounty hunting, spam filtering, and Net EV ROI scoring.",
   "version": "1.0.0",
-  "license": "MIT",
   "repository": {
     "url": "https://github.com/jMaN4x4-bit/goodwork-mcp",
     "source": "github"
   },
-  "transports": [
+  "websiteUrl": "https://github.com/jMaN4x4-bit/goodwork-mcp",
+  "packages": [
     {
-      "type": "streamable-http",
-      "url": "http://localhost:3000/mcp",
-      "health": "/health",
-      "discovery": "/.well-known/mcp.json"
-    },
-    {
-      "type": "stdio",
-      "command": "node",
-      "args": ["bin/goodwork.mjs", "mcp"]
+      "registryType": "oci",
+      "identifier": "ghcr.io/jman4x4-bit/goodwork-mcp:1.0.0",
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://localhost:3000/mcp"
+      },
+      "environmentVariables": [
+        {
+          "name": "PORT",
+          "description": "HTTP port to listen on (default 3000)",
+          "isRequired": false
+        },
+        {
+          "name": "GOODWORK_API_KEY",
+          "description": "Optional Bearer or x-api-key required on /mcp",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "description": "Optional GitHub token for higher REST rate limits",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "GOODWORK_RATE_LIMIT_PER_MIN",
+          "description": "Per-IP sliding 60s request limit on /mcp (default 60)",
+          "isRequired": false
+        },
+        {
+          "name": "GOODWORK_CACHE_TTL_MS",
+          "description": "Scan response TTL cache in ms (default 300000)",
+          "isRequired": false
+        },
+        {
+          "name": "GOODWORK_CORS_ORIGIN",
+          "description": "CORS Access-Control-Allow-Origin header (default *)",
+          "isRequired": false
+        }
+      ]
     }
-  ],
-  "environmentVariables": [
-    {
-      "name": "PORT",
-      "description": "HTTP port to listen on (default 3000)",
-      "isRequired": false
-    },
-    {
-      "name": "GOODWORK_API_KEY",
-      "description": "Optional API key required on /mcp via Authorization Bearer or x-api-key",
-      "isRequired": false,
-      "isSecret": true
-    },
-    {
-      "name": "GITHUB_TOKEN",
-      "description": "Optional GitHub token for higher REST API rate limits during scan_github_bounties",
-      "isRequired": false,
-      "isSecret": true
-    },
-    {
-      "name": "GOODWORK_RATE_LIMIT_PER_MIN",
-      "description": "Per-IP sliding 60-second request limit on /mcp (default 60; set 0 to disable)",
-      "isRequired": false
-    },
-    {
-      "name": "GOODWORK_CACHE_TTL_MS",
-      "description": "In-memory TTL cache duration in ms for scan_github_bounties and scan_all_bounties (default 300000 = 5 min; set 0 to disable)",
-      "isRequired": false
-    },
-    {
-      "name": "GOODWORK_CORS_ORIGIN",
-      "description": "Access-Control-Allow-Origin header value (default *)",
-      "isRequired": false
-    }
-  ],
-  "tools": [
-    "scan_all_bounties",
-    "scan_github_bounties",
-    "score_opportunity",
-    "preflight_ethics_check",
-    "generate_mission_prompt"
-  ],
-  "prompts": [
-    "goodwork-universal",
-    "goodwork-makefun",
-    "goodwork-oss-bounty"
   ]
 }

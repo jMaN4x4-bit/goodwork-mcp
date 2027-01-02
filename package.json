@@ -1,10 +1,19 @@
 {
   "name": "goodwork-mcp",
   "version": "1.0.0",
+  "mcpName": "io.github.jMaN4x4-bit/goodwork-mcp",
   "description": "Zero-dependency MCP server, CLI, master prompt, and ethics gate for ethical AI bounty hunting and value creation (Make Profits, Have Fun, Do Good, Be Good).",
   "type": "module",
   "license": "MIT",
   "author": "jMaN4x4-bit",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jMaN4x4-bit/goodwork-mcp.git"
+  },
+  "homepage": "https://github.com/jMaN4x4-bit/goodwork-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/jMaN4x4-bit/goodwork-mcp/issues"
+  },
   "bin": {
     "goodwork": "./bin/goodwork.mjs"
   },
