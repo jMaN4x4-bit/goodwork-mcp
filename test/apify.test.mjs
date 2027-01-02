@@ -171,7 +171,28 @@ describe('Streamable HTTP Apify Server Actor integration', () => {
       });
       assert.equal(res.status, 200, `expected 200 for probe on ${path}`);
       assert.equal(await res.text(), 'Ready\n');
+
+      const headRes = await fetch(`${base}${path}`, {
+        method: 'HEAD',
+        headers: { 'x-apify-container-server-readiness-probe': '1' },
+      });
+      assert.equal(headRes.status, 200, `expected 200 for HEAD probe on ${path}`);
+      assert.equal(await headRes.text(), '');
     }
+
+    const postServer = createMcpHttpServer({ rateLimitPerMin: 10 });
+    servers.push(postServer);
+    const postBase = await listen(postServer);
+    const postRes = await fetch(`${postBase}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-apify-container-server-readiness-probe': '1',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'ping' }),
+    });
+    assert.equal(postRes.status, 200);
+    assert.deepEqual(await postRes.json(), { jsonrpc: '2.0', id: 99, result: {} });
   });
 
   it('charges successful tools/call requests before returning 200 and skips non-billable or failed calls', async () => {

@@ -289,13 +289,16 @@ export function createMcpHttpServer({
       return;
     }
 
-    if (req.headers['x-apify-container-server-readiness-probe']) {
+    if (
+      (req.method === 'GET' || req.method === 'HEAD')
+      && req.headers['x-apify-container-server-readiness-probe']
+    ) {
       const body = 'Ready\n';
       res.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
       });
-      res.end(body);
+      res.end(req.method === 'HEAD' ? undefined : body);
       return;
     }
 
