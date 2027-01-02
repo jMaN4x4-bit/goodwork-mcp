@@ -78,4 +78,17 @@ describe('Distribution & registry manifests', () => {
     assert.equal(typeof envCfg.install, 'string');
     assert.ok(envCfg.install.trim().length > 0);
   });
+
+  it('hardens publish-ghcr.yml and ci.yml with timeouts, single release trigger, version guard, and error annotations', () => {
+    const publishYml = readText('.github/workflows/publish-ghcr.yml');
+    assert.ok(!/^\s+tags:/m.test(publishYml), 'publish-ghcr.yml must not duplicate push.tags alongside release');
+    assert.ok(publishYml.includes('release:'), 'publish-ghcr.yml must trigger on release');
+    assert.ok(publishYml.includes('timeout-minutes:'), 'publish-ghcr.yml must set timeout-minutes');
+    assert.ok(publishYml.includes('Version Mismatch'), 'publish-ghcr.yml must guard release tag vs package.json version');
+    assert.ok(publishYml.includes('::error title='), 'publish-ghcr.yml must emit ::error annotations on failure');
+
+    const ciYml = readText('.github/workflows/ci.yml');
+    const timeoutMatches = ciYml.match(/timeout-minutes:/g) || [];
+    assert.equal(timeoutMatches.length, 2, 'ci.yml must set timeout-minutes on both test and docker jobs');
+  });
 });
